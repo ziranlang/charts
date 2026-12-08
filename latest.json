@@ -1,0 +1,380 @@
+{
+  "assets": {
+    "files": {
+      "charts.css": "060081de0e20826607ce715ae963c68f0cf7e4ff7671680c69c9187d25d89924",
+      "values.css": "be541f85e0e9b1d039bc864f98d62e958ddcb3382bc736734024cf7337680fa5"
+    }
+  },
+  "bundle": {
+    "file": "bundle.tar",
+    "sha256": "4d0d055a33d657aeeaa47c0ef031ef794a05c775d80f963bc2059d54b270a5dd"
+  },
+  "commit": "314e7c52b941c7c429f6643bb0b1a031cbc811e3",
+  "dependencies": {
+    "ziran/ui": {
+      "commit": "ca810c59c6186ab765d3dcaec1dca39c8bcc8d7c",
+      "source": "sibling:ui"
+    }
+  },
+  "dirty": false,
+  "entries": {
+    "bars": {
+      "api": {
+        "entry": -1,
+        "functions": 58,
+        "modules": [
+          {
+            "exports": [
+              {
+                "name": "Tooltip",
+                "type": "(arg0: { \"onClose\": () => void; \"point\": () => { \"y\": number; \"x\": number; }; \"text\": () => string; \"open\": () => boolean; \"within\": string; \"anchor\": string; \"id\": string; }) => import(\"ziran\").Element"
+              }
+            ],
+            "id": "../ui/tooltip.tsx"
+          },
+          {
+            "exports": [
+              {
+                "name": "clearInspection",
+                "type": "(arg0: string, arg1: boolean) => boolean"
+              },
+              {
+                "name": "inspectChart",
+                "type": "(arg0: string, arg1: string, arg2: number, arg3: boolean) => boolean"
+              },
+              {
+                "name": "inspection",
+                "type": "(arg0: string) => { \"pinned\": boolean; \"index\": number; \"key\": string; }"
+              }
+            ],
+            "id": "inspection.ts"
+          },
+          {
+            "exports": [
+              {
+                "name": "BarChart",
+                "type": "(arg0: { \"maximum\"?: () => number; \"colors\"?: () => Array<string>; \"ticks\"?: () => Array<string>; \"height\"?: number; \"color\": () => string; \"width\": () => number; \"labels\": () => Array<string>; \"values\": () => Array<number>; \"label\": () => string; \"id\": string; }) => import(\"ziran\").Element"
+              }
+            ],
+            "id": "bars.tsx"
+          }
+        ],
+        "services": [],
+        "view": -1
+      },
+      "file": "bars.zx",
+      "interface": "bars.zx.d.ts",
+      "interface_sha256": "48f97e8c3a4725b3f44800e3d43441507675e7d8ed448341fbb08c8b32134889",
+      "kind": "library",
+      "sha256": "0d072a8b9c4aed669a6e5d5b44fe2dd5e2b34b3c10972745681d210e6a993d6d",
+      "source": "bars.tsx"
+    },
+    "geometry": {
+      "api": {
+        "entry": -1,
+        "functions": 8,
+        "modules": [
+          {
+            "exports": [
+              {
+                "name": "gridPoints",
+                "type": "(arg0: Array<number>, arg1: number) => string"
+              },
+              {
+                "name": "barPoints",
+                "type": "(arg0: { \"line\": string; \"separators\": Array<number>; \"bands\": Array<{ \"height\": number; \"width\": number; \"y\": number; \"x\": number; }>; \"marks\": Array<{ \"x\": number; \"y\": number; \"width\": number; \"height\": number; \"cy\": number; \"cx\": number; \"index\": number; }>; }, arg1: Array<{ \"label\": string; \"good\": number; \"value\": number; \"slot\": number; }>, arg2: boolean) => string"
+              },
+              {
+                "name": "rectanglePoints",
+                "type": "(arg0: Array<{ \"height\": number; \"width\": number; \"y\": number; \"x\": number; }>) => string"
+              },
+              {
+                "name": "averageLine",
+                "type": "(arg0: Array<{ \"label\": string; \"good\": number; \"value\": number; \"slot\": number; }>, arg1: { \"line\": string; \"separators\": Array<number>; \"bands\": Array<{ \"height\": number; \"width\": number; \"y\": number; \"x\": number; }>; \"marks\": Array<{ \"x\": number; \"y\": number; \"width\": number; \"height\": number; \"cy\": number; \"cx\": number; \"index\": number; }>; }, arg2: number, arg3: number, arg4: number, arg5: number) => string"
+              },
+              {
+                "name": "chartGeometry",
+                "type": "(arg0: Array<{ \"label\": string; \"good\": number; \"value\": number; \"slot\": number; }>, arg1: Array<{ \"wraps\": boolean; \"hasHigh\": boolean; \"hasLow\": boolean; \"high\": number; \"low\": number; \"from\": number; }>, arg2: number, arg3: string, arg4: number, arg5: number, arg6: number, arg7: number) => { \"line\": string; \"separators\": Array<number>; \"bands\": Array<{ \"height\": number; \"width\": number; \"y\": number; \"x\": number; }>; \"marks\": Array<{ \"x\": number; \"y\": number; \"width\": number; \"height\": number; \"cy\": number; \"cx\": number; \"index\": number; }>; }"
+              },
+              {
+                "name": "nearestMark",
+                "type": "(arg0: { \"line\": string; \"separators\": Array<number>; \"bands\": Array<{ \"height\": number; \"width\": number; \"y\": number; \"x\": number; }>; \"marks\": Array<{ \"x\": number; \"y\": number; \"width\": number; \"height\": number; \"cy\": number; \"cx\": number; \"index\": number; }>; }, arg1: number, arg2: number, arg3: boolean) => number"
+              },
+              {
+                "name": "chartY",
+                "type": "(arg0: number, arg1: number, arg2: number, arg3: number) => number"
+              }
+            ],
+            "id": "geometry.ts"
+          }
+        ],
+        "services": [],
+        "view": -1
+      },
+      "file": "geometry.zx",
+      "interface": "geometry.zx.d.ts",
+      "interface_sha256": "10c3bf71539896c1143b21b3fb03cf3691a2d4b6c1d7340495f4ff2469029db0",
+      "kind": "library",
+      "sha256": "13502c99f409dc266f7268a2d55049bc8615e93a6ae83ddfb82fd3ad682a4d56",
+      "source": "geometry.ts"
+    },
+    "inspection": {
+      "api": {
+        "entry": -1,
+        "functions": 4,
+        "modules": [
+          {
+            "exports": [
+              {
+                "name": "clearInspection",
+                "type": "(arg0: string, arg1: boolean) => boolean"
+              },
+              {
+                "name": "inspectChart",
+                "type": "(arg0: string, arg1: string, arg2: number, arg3: boolean) => boolean"
+              },
+              {
+                "name": "inspection",
+                "type": "(arg0: string) => { \"pinned\": boolean; \"index\": number; \"key\": string; }"
+              }
+            ],
+            "id": "inspection.ts"
+          }
+        ],
+        "services": [],
+        "view": -1
+      },
+      "file": "inspection.zx",
+      "interface": "inspection.zx.d.ts",
+      "interface_sha256": "646108e1a4c44383d69e079d22a8090ac0ca3aab7d273fc7856fb01dd3eec5c8",
+      "kind": "library",
+      "sha256": "ea53906b8c95ff57914aab49b876a55674d16b797641fd13c1931b058bf57798",
+      "source": "inspection.ts"
+    },
+    "lines": {
+      "api": {
+        "entry": -1,
+        "functions": 98,
+        "modules": [
+          {
+            "exports": [
+              {
+                "name": "Tooltip",
+                "type": "(arg0: { \"onClose\": () => void; \"point\": () => { \"y\": number; \"x\": number; }; \"text\": () => string; \"open\": () => boolean; \"within\": string; \"anchor\": string; \"id\": string; }) => import(\"ziran\").Element"
+              }
+            ],
+            "id": "../ui/tooltip.tsx"
+          },
+          {
+            "exports": [
+              {
+                "name": "clearInspection",
+                "type": "(arg0: string, arg1: boolean) => boolean"
+              },
+              {
+                "name": "inspectChart",
+                "type": "(arg0: string, arg1: string, arg2: number, arg3: boolean) => boolean"
+              },
+              {
+                "name": "inspection",
+                "type": "(arg0: string) => { \"pinned\": boolean; \"index\": number; \"key\": string; }"
+              }
+            ],
+            "id": "inspection.ts"
+          },
+          {
+            "exports": [
+              {
+                "name": "seriesKey",
+                "type": "(arg0: Array<{ \"topLabel\": string; \"bottomLabel\": string; \"maximum\": number; \"minimum\": number; \"points\": Array<{ \"label\": string; \"value\": number; \"x\": number; }>; \"color\": string; \"label\": string; \"id\": string; }>, arg1: { \"index\": number; \"id\": string; }, arg2: string) => { \"index\": number; \"id\": string; }"
+              },
+              {
+                "name": "seriesSelection",
+                "type": "(arg0: Array<{ \"topLabel\": string; \"bottomLabel\": string; \"maximum\": number; \"minimum\": number; \"points\": Array<{ \"label\": string; \"value\": number; \"x\": number; }>; \"color\": string; \"label\": string; \"id\": string; }>, arg1: { \"index\": number; \"id\": string; }) => number"
+              },
+              {
+                "name": "nearestSeries",
+                "type": "(arg0: Array<{ \"topLabel\": string; \"bottomLabel\": string; \"maximum\": number; \"minimum\": number; \"points\": Array<{ \"label\": string; \"value\": number; \"x\": number; }>; \"color\": string; \"label\": string; \"id\": string; }>, arg1: { \"index\": number; \"id\": string; }, arg2: number, arg3: number, arg4: number, arg5: number, arg6: number) => { \"index\": number; \"id\": string; }"
+              },
+              {
+                "name": "segmentDistance",
+                "type": "(arg0: number, arg1: number, arg2: number, arg3: number, arg4: number, arg5: number) => number"
+              },
+              {
+                "name": "seriesStrokes",
+                "type": "(arg0: Array<{ \"topLabel\": string; \"bottomLabel\": string; \"maximum\": number; \"minimum\": number; \"points\": Array<{ \"label\": string; \"value\": number; \"x\": number; }>; \"color\": string; \"label\": string; \"id\": string; }>, arg1: number, arg2: number) => Array<{ \"width\": number; \"path\": string; \"color\": string; }>"
+              },
+              {
+                "name": "seriesY",
+                "type": "(arg0: { \"topLabel\": string; \"bottomLabel\": string; \"maximum\": number; \"minimum\": number; \"points\": Array<{ \"label\": string; \"value\": number; \"x\": number; }>; \"color\": string; \"label\": string; \"id\": string; }, arg1: { \"label\": string; \"value\": number; \"x\": number; }, arg2: number) => number"
+              },
+              {
+                "name": "seriesX",
+                "type": "(arg0: { \"label\": string; \"value\": number; \"x\": number; }, arg1: number) => number"
+              }
+            ],
+            "id": "series.ts"
+          },
+          {
+            "exports": [
+              {
+                "name": "LineChart",
+                "type": "(arg0: { \"lastLabel\": () => string; \"firstLabel\": () => string; \"onSelect\": (arg0: { \"index\": number; \"id\": string; }) => void; \"selected\": () => { \"index\": number; \"id\": string; }; \"rows\": () => Array<{ \"topLabel\": string; \"bottomLabel\": string; \"maximum\": number; \"minimum\": number; \"points\": Array<{ \"label\": string; \"value\": number; \"x\": number; }>; \"color\": string; \"label\": string; \"id\": string; }>; \"width\": () => number; \"help\": () => string; \"label\": () => string; \"id\": string; \"children\"?: unknown; }) => import(\"ziran\").Element"
+              }
+            ],
+            "id": "lines.tsx"
+          }
+        ],
+        "services": [],
+        "view": -1
+      },
+      "file": "lines.zx",
+      "interface": "lines.zx.d.ts",
+      "interface_sha256": "e9b62030eeceba63823c8012f4d6afd757c73843419eddb59021246f2c21a64a",
+      "kind": "library",
+      "sha256": "9a9653701a7f87951f591723a44ca4dcaae2572460b5536c6ce446814a23df7a",
+      "source": "lines.tsx"
+    },
+    "series": {
+      "api": {
+        "entry": -1,
+        "functions": 8,
+        "modules": [
+          {
+            "exports": [
+              {
+                "name": "seriesKey",
+                "type": "(arg0: Array<{ \"topLabel\": string; \"bottomLabel\": string; \"maximum\": number; \"minimum\": number; \"points\": Array<{ \"label\": string; \"value\": number; \"x\": number; }>; \"color\": string; \"label\": string; \"id\": string; }>, arg1: { \"index\": number; \"id\": string; }, arg2: string) => { \"index\": number; \"id\": string; }"
+              },
+              {
+                "name": "seriesSelection",
+                "type": "(arg0: Array<{ \"topLabel\": string; \"bottomLabel\": string; \"maximum\": number; \"minimum\": number; \"points\": Array<{ \"label\": string; \"value\": number; \"x\": number; }>; \"color\": string; \"label\": string; \"id\": string; }>, arg1: { \"index\": number; \"id\": string; }) => number"
+              },
+              {
+                "name": "nearestSeries",
+                "type": "(arg0: Array<{ \"topLabel\": string; \"bottomLabel\": string; \"maximum\": number; \"minimum\": number; \"points\": Array<{ \"label\": string; \"value\": number; \"x\": number; }>; \"color\": string; \"label\": string; \"id\": string; }>, arg1: { \"index\": number; \"id\": string; }, arg2: number, arg3: number, arg4: number, arg5: number, arg6: number) => { \"index\": number; \"id\": string; }"
+              },
+              {
+                "name": "segmentDistance",
+                "type": "(arg0: number, arg1: number, arg2: number, arg3: number, arg4: number, arg5: number) => number"
+              },
+              {
+                "name": "seriesStrokes",
+                "type": "(arg0: Array<{ \"topLabel\": string; \"bottomLabel\": string; \"maximum\": number; \"minimum\": number; \"points\": Array<{ \"label\": string; \"value\": number; \"x\": number; }>; \"color\": string; \"label\": string; \"id\": string; }>, arg1: number, arg2: number) => Array<{ \"width\": number; \"path\": string; \"color\": string; }>"
+              },
+              {
+                "name": "seriesY",
+                "type": "(arg0: { \"topLabel\": string; \"bottomLabel\": string; \"maximum\": number; \"minimum\": number; \"points\": Array<{ \"label\": string; \"value\": number; \"x\": number; }>; \"color\": string; \"label\": string; \"id\": string; }, arg1: { \"label\": string; \"value\": number; \"x\": number; }, arg2: number) => number"
+              },
+              {
+                "name": "seriesX",
+                "type": "(arg0: { \"label\": string; \"value\": number; \"x\": number; }, arg1: number) => number"
+              }
+            ],
+            "id": "series.ts"
+          }
+        ],
+        "services": [],
+        "view": -1
+      },
+      "file": "series.zx",
+      "interface": "series.zx.d.ts",
+      "interface_sha256": "1257362b05518a0bc51d9d6e97a0bcd4565103becbde2f2758eb14ffe78f5f1c",
+      "kind": "library",
+      "sha256": "2ef6e6f68238390b9e4c002c09de79239498c35726d9735af1a80d60b7537d0d",
+      "source": "series.ts"
+    },
+    "values": {
+      "api": {
+        "entry": -1,
+        "functions": 118,
+        "modules": [
+          {
+            "exports": [
+              {
+                "name": "Tooltip",
+                "type": "(arg0: { \"onClose\": () => void; \"point\": () => { \"y\": number; \"x\": number; }; \"text\": () => string; \"open\": () => boolean; \"within\": string; \"anchor\": string; \"id\": string; }) => import(\"ziran\").Element"
+              }
+            ],
+            "id": "../ui/tooltip.tsx"
+          },
+          {
+            "exports": [
+              {
+                "name": "clearInspection",
+                "type": "(arg0: string, arg1: boolean) => boolean"
+              },
+              {
+                "name": "inspectChart",
+                "type": "(arg0: string, arg1: string, arg2: number, arg3: boolean) => boolean"
+              },
+              {
+                "name": "inspection",
+                "type": "(arg0: string) => { \"pinned\": boolean; \"index\": number; \"key\": string; }"
+              }
+            ],
+            "id": "inspection.ts"
+          },
+          {
+            "exports": [
+              {
+                "name": "gridPoints",
+                "type": "(arg0: Array<number>, arg1: number) => string"
+              },
+              {
+                "name": "barPoints",
+                "type": "(arg0: { \"line\": string; \"separators\": Array<number>; \"bands\": Array<{ \"height\": number; \"width\": number; \"y\": number; \"x\": number; }>; \"marks\": Array<{ \"x\": number; \"y\": number; \"width\": number; \"height\": number; \"cy\": number; \"cx\": number; \"index\": number; }>; }, arg1: Array<{ \"label\": string; \"good\": number; \"value\": number; \"slot\": number; }>, arg2: boolean) => string"
+              },
+              {
+                "name": "rectanglePoints",
+                "type": "(arg0: Array<{ \"height\": number; \"width\": number; \"y\": number; \"x\": number; }>) => string"
+              },
+              {
+                "name": "averageLine",
+                "type": "(arg0: Array<{ \"label\": string; \"good\": number; \"value\": number; \"slot\": number; }>, arg1: { \"line\": string; \"separators\": Array<number>; \"bands\": Array<{ \"height\": number; \"width\": number; \"y\": number; \"x\": number; }>; \"marks\": Array<{ \"x\": number; \"y\": number; \"width\": number; \"height\": number; \"cy\": number; \"cx\": number; \"index\": number; }>; }, arg2: number, arg3: number, arg4: number, arg5: number) => string"
+              },
+              {
+                "name": "chartGeometry",
+                "type": "(arg0: Array<{ \"label\": string; \"good\": number; \"value\": number; \"slot\": number; }>, arg1: Array<{ \"wraps\": boolean; \"hasHigh\": boolean; \"hasLow\": boolean; \"high\": number; \"low\": number; \"from\": number; }>, arg2: number, arg3: string, arg4: number, arg5: number, arg6: number, arg7: number) => { \"line\": string; \"separators\": Array<number>; \"bands\": Array<{ \"height\": number; \"width\": number; \"y\": number; \"x\": number; }>; \"marks\": Array<{ \"x\": number; \"y\": number; \"width\": number; \"height\": number; \"cy\": number; \"cx\": number; \"index\": number; }>; }"
+              },
+              {
+                "name": "nearestMark",
+                "type": "(arg0: { \"line\": string; \"separators\": Array<number>; \"bands\": Array<{ \"height\": number; \"width\": number; \"y\": number; \"x\": number; }>; \"marks\": Array<{ \"x\": number; \"y\": number; \"width\": number; \"height\": number; \"cy\": number; \"cx\": number; \"index\": number; }>; }, arg1: number, arg2: number, arg3: boolean) => number"
+              },
+              {
+                "name": "chartY",
+                "type": "(arg0: number, arg1: number, arg2: number, arg3: number) => number"
+              }
+            ],
+            "id": "geometry.ts"
+          },
+          {
+            "exports": [
+              {
+                "name": "ValueChart",
+                "type": "(arg0: { \"averages\"?: boolean; \"height\"?: number; \"onSelect\": (arg0: number) => void; \"selected\": () => number; \"slots\": number; \"mode\": string; \"lastLabel\": () => string; \"firstLabel\": () => string; \"bottomLabel\": () => string; \"topLabel\": () => string; \"maximum\": () => number; \"minimum\": () => number; \"bands\": () => Array<{ \"wraps\": boolean; \"hasHigh\": boolean; \"hasLow\": boolean; \"high\": number; \"low\": number; \"from\": number; }>; \"points\": () => Array<{ \"label\": string; \"good\": number; \"value\": number; \"slot\": number; }>; \"color\": () => string; \"width\": () => number; \"label\": () => string; \"id\": string; }) => import(\"ziran\").Element"
+              }
+            ],
+            "id": "values.tsx"
+          }
+        ],
+        "services": [],
+        "view": -1
+      },
+      "file": "values.zx",
+      "interface": "values.zx.d.ts",
+      "interface_sha256": "7d97965b0b68133fcafe955785f37b1a38e8e09170165bcdf7812adce637d908",
+      "kind": "library",
+      "sha256": "0a6a884df3d8e122bb82cc90f44dda72b016c3e455b5f24518c7e1d16d284a1d",
+      "source": "values.tsx"
+    }
+  },
+  "format": 1,
+  "name": "ziran/charts",
+  "toolchain": {
+    "commit": "729d38c37d32d2508a46aa01551d04629ce0c31f",
+    "compiler_sha256": "9e5a987985393a644c3b7581817c11b4aa3708e283c6c0fe6d95170ae169230a",
+    "repository": "ziran/tao",
+    "ziran_sha256": "840363c61122ea2f83415205eb6d8d645bb4adc4c9b4e738528b6a0136156308"
+  }
+}
