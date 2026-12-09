@@ -9,10 +9,10 @@
     "file": "bundle.tar",
     "sha256": "4d0d055a33d657aeeaa47c0ef031ef794a05c775d80f963bc2059d54b270a5dd"
   },
-  "commit": "7740977b9d9f126c124f0c589a6bca60473b1c26",
+  "commit": "905de1dc0f10fe59fc38a35240572824f15497f8",
   "dependencies": {
     "ziran/ui": {
-      "commit": "2589c993c916eeaa4c72549686b0dee194f7fe22",
+      "commit": "c486be1ba61c6d788160478b5bd94671f8af4b8a",
       "source": "sibling:ui"
     }
   },
@@ -113,7 +113,7 @@
       },
       "file": "geometry.zx",
       "interface": "geometry.zx.d.ts",
-      "interface_sha256": "10c3bf71539896c1143b21b3fb03cf3691a2d4b6c1d7340495f4ff2469029db0",
+      "interface_sha256": "d136d72dd2b37a7d54aaf492f276842c0b414739436d2394328a83265b8a04e6",
       "kind": "library",
       "sha256": "13502c99f409dc266f7268a2d55049bc8615e93a6ae83ddfb82fd3ad682a4d56",
       "source": "geometry.ts"
@@ -279,7 +279,7 @@
       },
       "file": "series.zx",
       "interface": "series.zx.d.ts",
-      "interface_sha256": "1257362b05518a0bc51d9d6e97a0bcd4565103becbde2f2758eb14ffe78f5f1c",
+      "interface_sha256": "7f229f2c27e042d93c1d413ab7c6efa3812a3277ccec99a9c51b75eccffd5593",
       "kind": "library",
       "sha256": "2ef6e6f68238390b9e4c002c09de79239498c35726d9735af1a80d60b7537d0d",
       "source": "series.ts"
@@ -352,7 +352,7 @@
             "exports": [
               {
                 "name": "ValueChart",
-                "type": "(arg0: { \"averages\"?: boolean; \"height\"?: number; \"onSelect\": (arg0: number) => void; \"selected\": () => number; \"slots\": number | () => number; \"mode\": string; \"lastLabel\": () => string; \"firstLabel\": () => string; \"bottomLabel\": () => string; \"topLabel\": () => string; \"maximum\": () => number; \"minimum\": () => number; \"bands\": () => Array<{ \"wraps\": boolean; \"hasHigh\": boolean; \"hasLow\": boolean; \"high\": number; \"low\": number; \"from\": number; }>; \"points\": () => Array<{ \"label\": string; \"good\": number; \"value\": number; \"slot\": number; }>; \"color\": () => string; \"width\": () => number; \"label\": () => string; \"id\": string; }) => import(\"ziran\").Element"
+                "type": "(arg0: { \"averages\"?: boolean; \"height\"?: number; \"onSelect\": (arg0: number) => void; \"selected\": () => number; \"slots\": number | (() => number); \"mode\": string; \"lastLabel\": () => string; \"firstLabel\": () => string; \"bottomLabel\": () => string; \"topLabel\": () => string; \"maximum\": () => number; \"minimum\": () => number; \"bands\": () => Array<{ \"wraps\": boolean; \"hasHigh\": boolean; \"hasLow\": boolean; \"high\": number; \"low\": number; \"from\": number; }>; \"points\": () => Array<{ \"label\": string; \"good\": number; \"value\": number; \"slot\": number; }>; \"color\": () => string; \"width\": () => number; \"label\": () => string; \"id\": string; }) => import(\"ziran\").Element"
               }
             ],
             "id": "values.tsx"
@@ -363,17 +363,17 @@
       },
       "file": "values.zx",
       "interface": "values.zx.d.ts",
-      "interface_sha256": "72520439d07d93b77c6ef9e2c59a0f3742ca51c4924478d214bf77c2aa97ee7c",
+      "interface_sha256": "6944f37395e59769d62a18a78bb3401ed11fd4cae6c93b0207d5018f68438db4",
       "kind": "library",
-      "sha256": "97107d0cff3086fe6a11e2dda702f349fe108b788c15305f9e6c035a9634f7aa",
+      "sha256": "764ba0db7db8e16f6e3575914f111fc12f929630ceece70f2cdc879bd564363e",
       "source": "values.tsx"
     }
   },
   "format": 1,
   "name": "ziran/charts",
   "toolchain": {
-    "commit": "1a059284ec251edfa8d3bcfc162030fd0c67c3d0",
-    "compiler_sha256": "4f0f125970f2e1a364e2ab611c3a9ca18dc7bed4359a3b8c8d39aa0eb25c7edb",
+    "commit": "39b6b8b54309910287eb9a9ae21ae36cfbe7ecb0",
+    "compiler_sha256": "8807df313b44eb0c10745836a459ab4c3150498c7eb6cc76f0befff30ca21866",
     "repository": "ziran/tao",
     "ziran_sha256": "840363c61122ea2f83415205eb6d8d645bb4adc4c9b4e738528b6a0136156308"
   }
