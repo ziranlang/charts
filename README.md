@@ -4,6 +4,10 @@ Optional TSX charts backed by ordinary CSS and the optional SVG renderer. Import
 `BarChart` from `charts/bars`, `ValueChart` from `charts/values`, or `LineChart`
 from `charts/lines`. Geometry and series helpers have no UI dependency.
 
+`ValueChart.slots` accepts a number or a function returning the current slot
+count. Use a function when a control changes the chart's date range so point
+positions and daily averages follow the selected range.
+
 All three chart types show point labels on hover. Value charts choose the nearest
 point, weighting horizontal distance more strongly for scatter plots and using
 individual bar centers for grouped bars. Line charts inspect points and line

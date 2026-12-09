@@ -27,7 +27,7 @@ interface ValueChartProps {
   firstLabel: () => string;
   lastLabel: () => string;
   mode: string;
-  slots: number;
+  slots: number | (() => number);
   selected: () => number;
   onSelect: (index: number) => void;
   height?: number;
@@ -39,6 +39,7 @@ function scaleWidth(top: string, bottom: string): number {
 }
 
 export function ValueChart(props: ValueChartProps) {
+  const slots = () => (typeof props.slots === "function" ? props.slots() : props.slots);
   const axis = () => scaleWidth(props.topLabel(), props.bottomLabel());
   const width = () => Math.max(16, Math.floor(props.width()) - 34 - axis()),
     height = props.height ?? 100;
@@ -46,7 +47,7 @@ export function ValueChart(props: ValueChartProps) {
     chartGeometry(
       props.points(),
       props.bands(),
-      props.slots,
+      slots(),
       props.mode,
       props.minimum(),
       props.maximum(),
@@ -138,7 +139,7 @@ export function ValueChart(props: ValueChartProps) {
                   ? averageLine(
                       props.points(),
                       geometry(),
-                      props.slots,
+                      slots(),
                       props.minimum(),
                       props.maximum(),
                       height - 8
