@@ -29,7 +29,7 @@
     }
   },
   "dependencies": {
-    "ziran/ui": "e4a96d3b99a2209c91522e6ad52db4fb839ad6f3"
+    "ziran/ui": "2589c993c916eeaa4c72549686b0dee194f7fe22"
   },
   "assets": [
     "charts.css",
