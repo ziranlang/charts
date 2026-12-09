@@ -9,10 +9,10 @@
     "file": "bundle.tar",
     "sha256": "4d0d055a33d657aeeaa47c0ef031ef794a05c775d80f963bc2059d54b270a5dd"
   },
-  "commit": "da478cb6e6aefef69bfbe247ab75e5adc8723f34",
+  "commit": "7740977b9d9f126c124f0c589a6bca60473b1c26",
   "dependencies": {
     "ziran/ui": {
-      "commit": "e4a96d3b99a2209c91522e6ad52db4fb839ad6f3",
+      "commit": "2589c993c916eeaa4c72549686b0dee194f7fe22",
       "source": "sibling:ui"
     }
   },
@@ -372,8 +372,8 @@
   "format": 1,
   "name": "ziran/charts",
   "toolchain": {
-    "commit": "228c0359e4b04470554fd22543ed10c06c416f51",
-    "compiler_sha256": "92c603e3f1365203606878d9afd2947346f487a46ee66cd834b4427530241799",
+    "commit": "1a059284ec251edfa8d3bcfc162030fd0c67c3d0",
+    "compiler_sha256": "4f0f125970f2e1a364e2ab611c3a9ca18dc7bed4359a3b8c8d39aa0eb25c7edb",
     "repository": "ziran/tao",
     "ziran_sha256": "840363c61122ea2f83415205eb6d8d645bb4adc4c9b4e738528b6a0136156308"
   }
