@@ -9,10 +9,10 @@
     "file": "bundle.tar",
     "sha256": "4d0d055a33d657aeeaa47c0ef031ef794a05c775d80f963bc2059d54b270a5dd"
   },
-  "commit": "282e5962b0e37dcda2a976500ccca5495a79a3e8",
+  "commit": "5487fe41b4785f387d5596ff095ee73bd108b2a4",
   "dependencies": {
     "ziran/ui": {
-      "commit": "56d78a3d074970c40ed9240796755148b2e33b0a",
+      "commit": "727802890f0bd0bedbc2829d7620da41041d867f",
       "source": "sibling:ui"
     }
   },
@@ -287,7 +287,7 @@
     "values": {
       "api": {
         "entry": -1,
-        "functions": 118,
+        "functions": 119,
         "modules": [
           {
             "exports": [
@@ -352,7 +352,7 @@
             "exports": [
               {
                 "name": "ValueChart",
-                "type": "(arg0: { \"averages\"?: boolean; \"height\"?: number; \"onSelect\": (arg0: number) => void; \"selected\": () => number; \"slots\": number; \"mode\": string; \"lastLabel\": () => string; \"firstLabel\": () => string; \"bottomLabel\": () => string; \"topLabel\": () => string; \"maximum\": () => number; \"minimum\": () => number; \"bands\": () => Array<{ \"wraps\": boolean; \"hasHigh\": boolean; \"hasLow\": boolean; \"high\": number; \"low\": number; \"from\": number; }>; \"points\": () => Array<{ \"label\": string; \"good\": number; \"value\": number; \"slot\": number; }>; \"color\": () => string; \"width\": () => number; \"label\": () => string; \"id\": string; }) => import(\"ziran\").Element"
+                "type": "(arg0: { \"averages\"?: boolean; \"height\"?: number; \"onSelect\": (arg0: number) => void; \"selected\": () => number; \"slots\": number | () => number; \"mode\": string; \"lastLabel\": () => string; \"firstLabel\": () => string; \"bottomLabel\": () => string; \"topLabel\": () => string; \"maximum\": () => number; \"minimum\": () => number; \"bands\": () => Array<{ \"wraps\": boolean; \"hasHigh\": boolean; \"hasLow\": boolean; \"high\": number; \"low\": number; \"from\": number; }>; \"points\": () => Array<{ \"label\": string; \"good\": number; \"value\": number; \"slot\": number; }>; \"color\": () => string; \"width\": () => number; \"label\": () => string; \"id\": string; }) => import(\"ziran\").Element"
               }
             ],
             "id": "values.tsx"
@@ -363,17 +363,17 @@
       },
       "file": "values.zx",
       "interface": "values.zx.d.ts",
-      "interface_sha256": "7d97965b0b68133fcafe955785f37b1a38e8e09170165bcdf7812adce637d908",
+      "interface_sha256": "72520439d07d93b77c6ef9e2c59a0f3742ca51c4924478d214bf77c2aa97ee7c",
       "kind": "library",
-      "sha256": "0a6a884df3d8e122bb82cc90f44dda72b016c3e455b5f24518c7e1d16d284a1d",
+      "sha256": "97107d0cff3086fe6a11e2dda702f349fe108b788c15305f9e6c035a9634f7aa",
       "source": "values.tsx"
     }
   },
   "format": 1,
   "name": "ziran/charts",
   "toolchain": {
-    "commit": "e2ac4934645fd3dd80db5238dec520d89181b27e",
-    "compiler_sha256": "cc43fbca10867df1a7fa9d298ee6bf07bfd5c7f4f2bd2864c9cab2620d6a3042",
+    "commit": "aef9041f9353835634a36c42168190ecd056345e",
+    "compiler_sha256": "cd222ddd855a3896efdc15aa8d1d76907661c46e3d86afd320bd7aacc804ba44",
     "repository": "ziran/tao",
     "ziran_sha256": "840363c61122ea2f83415205eb6d8d645bb4adc4c9b4e738528b6a0136156308"
   }
