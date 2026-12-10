@@ -59,5 +59,6 @@ int chart_inspect(ZxRuntime *runtime, ZxValue state, ZxValue chart, ZxValue key,
                   double index, int pinned);
 int chart_clear(ZxRuntime *runtime, ZxValue state, ZxValue chart, int hover_only);
 void zx_charts_view_register(ZxRuntime *runtime, ZxValue state);
+void zx_charts_candles_register(ZxRuntime *runtime, ZxValue state);
 
 #endif

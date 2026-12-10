@@ -8,6 +8,7 @@
     "view.c",
     "bars.c",
     "values.c",
-    "lines.c"
+    "lines.c",
+    "candles.c"
   ]
 }

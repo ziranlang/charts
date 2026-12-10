@@ -26,20 +26,18 @@
     "values": {
       "source": "values.tsx",
       "kind": "library"
+    },
+    "candles": {
+      "source": "candles.tsx",
+      "kind": "library"
     }
   },
   "dependencies": {
     "ziran/ui": "3c4cff07f0ccf3d96a4dae65d3f493c1ee258f53"
   },
-  "assets": [
-    "charts.css",
-    "values.css"
-  ],
+  "assets": ["charts.css", "values.css"],
   "hosts": {
     "native": "native.json",
-    "include": [
-      "chart.h",
-      "view.h"
-    ]
+    "include": ["chart.h", "view.h"]
   }
 }

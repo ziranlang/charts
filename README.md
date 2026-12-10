@@ -30,3 +30,19 @@ inside the chart and viewport without intercepting pointer input or taking
 keyboard focus. Content remains ordinary wrapping text, including Unicode.
 Repeated movement over the same point skips an unchanged view refresh. None of
 this adds a service or instructions to headless ZX programs.
+
+## Candlestick charts
+
+`CandleChart` from `ziran/charts/candles` renders OHLC series: one candle per
+row with a body from `open` to `close` and a wick across `low`/`high`, ordered
+along a time axis labelled by the first and last `time` values. An optional
+`volume` bar renders under each candle, and `up`/`down` override the default
+rising and falling colours. Rows keep the shared `Candle` shape (`time`,
+`open`, `high`, `low`, `close`, optional `volume`).
+
+Interaction mirrors the other charts: hover inspects the nearest candle and
+shows its OHLC values through the shared tooltip, tapping selects the nearest
+candle by its plot coordinates, keyboard activation selects that exact candle,
+and Escape or an outside press dismisses the label. Selection uses the same
+`SeriesSelection` values as the line charts, so one `selected`/`onSelect` pair
+can drive a candlestick chart and its table views together.

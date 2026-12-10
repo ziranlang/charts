@@ -74,4 +74,5 @@ void zx_charts_register(ZxRuntime *r, void *host) {
   zx_charts_geometry_register(r);
   zx_charts_series_register(r);
   zx_charts_view_register(r, state);
+  zx_charts_candles_register(r, state);
 }
