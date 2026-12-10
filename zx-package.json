@@ -33,7 +33,7 @@
     }
   },
   "dependencies": {
-    "ziran/ui": "3c4cff07f0ccf3d96a4dae65d3f493c1ee258f53"
+    "ziran/ui": "61851d8cf4a0fce77e0771b2dec19fd7e312bf43"
   },
   "assets": ["charts.css", "values.css"],
   "hosts": {
