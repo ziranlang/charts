@@ -1,7 +1,7 @@
 {
   "format": 1,
   "name": "ziran/charts",
-  "description": "Generic Tao charts module for portable ZX applications.",
+  "description": "Bar, value and line charts.",
   "entries": {
     "bars": {
       "source": "bars.tsx",
