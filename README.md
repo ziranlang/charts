@@ -1,6 +1,6 @@
 # Charts
 
-Native C charts backed by CSS and the optional SVG renderer. Import `BarChart`
+Native C charts backed by CSS and the SVG renderer. Import `BarChart`
 from `ziran/charts/bars`, `ValueChart` from `ziran/charts/values`, or `LineChart`
 from `ziran/charts/lines`. Geometry and series helpers have no UI dependency.
 
@@ -29,7 +29,7 @@ with `role="tooltip"`, sized and positioned through measured bounds. They stay
 inside the chart and viewport without intercepting pointer input or taking
 keyboard focus. Content remains ordinary wrapping text, including Unicode.
 Repeated movement over the same point skips an unchanged view refresh. None of
-this adds a service or instructions to headless ZX programs.
+this adds a service or instructions to headless programs.
 
 ## Candlestick charts
 
