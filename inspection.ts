@@ -1,42 +1,19 @@
-import { signal } from "ziran";
+import { native } from "ziran";
 
-// One pointer inspects one chart. Tapping or keyboard activation pins the label;
-// leaving clears only a transient hover. This never writes app preferences.
-const current = signal({ chart: "", key: "", index: -1, pinned: false });
-
-export function inspection(chart: string): {
+export const inspection = native("charts.inspection") as (chart: string) => {
   key: string;
   index: number;
   pinned: boolean;
-} {
-  return current.value.chart === chart
-    ? current.value
-    : { key: "", index: -1, pinned: false };
-}
+};
 
-export function inspectChart(
+export const inspectChart = native("charts.inspectChart") as (
   chart: string,
   key: string,
   index: number,
   pinned: boolean
-): boolean {
-  const before = current.value;
-  if (
-    before.chart === chart &&
-    before.key === key &&
-    before.index === index &&
-    before.pinned === pinned
-  ) {
-    return false;
-  }
-  current.value = { chart, key, index, pinned };
-  return true;
-}
+) => boolean;
 
-export function clearInspection(chart: string, hoverOnly: boolean): boolean {
-  if (current.value.chart !== chart || (hoverOnly && current.value.pinned)) {
-    return false;
-  }
-  current.value = { chart: "", key: "", index: -1, pinned: false };
-  return true;
-}
+export const clearInspection = native("charts.clearInspection") as (
+  chart: string,
+  hoverOnly: boolean
+) => boolean;

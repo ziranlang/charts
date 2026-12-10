@@ -1,0 +1,13 @@
+{
+  "register": "zx_charts_register",
+  "sources": [
+    "chart.c",
+    "inspection.c",
+    "geometry.c",
+    "series.c",
+    "view.c",
+    "bars.c",
+    "values.c",
+    "lines.c"
+  ]
+}

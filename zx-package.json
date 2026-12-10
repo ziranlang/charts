@@ -34,5 +34,12 @@
   "assets": [
     "charts.css",
     "values.css"
-  ]
+  ],
+  "hosts": {
+    "native": "native.json",
+    "include": [
+      "chart.h",
+      "view.h"
+    ]
+  }
 }
