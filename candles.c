@@ -13,8 +13,8 @@ typedef struct {
   double width, height;
 } CandleEvents;
 
-static ZxValue chart_render_candles(ZxRuntime *r, ZxValue self,
-                                    const ZxValue *args, size_t count);
+static ZxValue chart_render_candles(ZxRuntime *r, ZxValue self, const ZxValue *args,
+                                    size_t count);
 
 static ZxValue candle_color(ZxRuntime *r, ZxValue props, const char *name,
                             const char *fallback) {
@@ -36,14 +36,11 @@ static int candle_volume_on(ZxRuntime *r, ZxValue props, ZxValue rows) {
 }
 
 static CandleEvents candle_events(ZxRuntime *r, ZxValue capture) {
-  return (CandleEvents){chart_get(r, capture, "state"),
-                        chart_get(r, capture, "props"),
-                        chart_get(r, capture, "id"),
-                        chart_get(r, capture, "plot"),
-                        chart_get(r, capture, "rows"),
-                        chart_get(r, capture, "selection"),
-                        chart_number(r, capture, "width"),
-                        chart_number(r, capture, "height")};
+  return (CandleEvents){
+      chart_get(r, capture, "state"),    chart_get(r, capture, "props"),
+      chart_get(r, capture, "id"),       chart_get(r, capture, "plot"),
+      chart_get(r, capture, "rows"),     chart_get(r, capture, "selection"),
+      chart_number(r, capture, "width"), chart_number(r, capture, "height")};
 }
 
 static double candle_index_at(ZxRuntime *r, CandleEvents events, ZxValue event) {
@@ -175,8 +172,9 @@ static ZxValue candle_marks(ZxRuntime *r, CandleEvents events, ZxValue up, ZxVal
   double body = candle_body_width(events.width, count);
   for (size_t i = 0; i < (size_t)count; i++) {
     ZxValue candle = chart_at(events.rows, i);
-    double open = chart_number(r, candle, "open"), high = chart_number(r, candle, "high"),
-           low = chart_number(r, candle, "low"), close = chart_number(r, candle, "close");
+    double open = chart_number(r, candle, "open"),
+           high = chart_number(r, candle, "high"), low = chart_number(r, candle, "low"),
+           close = chart_number(r, candle, "close");
     if (!isfinite(open) || !isfinite(high) || !isfinite(low) || !isfinite(close)) {
       marks[i] = zx_ui_element(r, "g", NULL, 0, NULL, 0);
       continue;
@@ -185,13 +183,14 @@ static ZxValue candle_marks(ZxRuntime *r, CandleEvents events, ZxValue up, ZxVal
     ZxValue color = close >= open ? up : down;
     double top = chart_y(open, minimum, maximum, price_height),
            bottom = chart_y(close, minimum, maximum, price_height);
-    ZxUiProperty wick[] = {{"x1", zx_number(center)},
-                           {"y1", zx_number(chart_y(high, minimum, maximum, price_height))},
-                           {"x2", zx_number(center)},
-                           {"y2", zx_number(chart_y(low, minimum, maximum, price_height))},
-                           {"stroke", color},
-                           {"stroke-width", zx_number(1)},
-                           {"aria-hidden", zx_utf8(r, "true")}};
+    ZxUiProperty wick[] = {
+        {"x1", zx_number(center)},
+        {"y1", zx_number(chart_y(high, minimum, maximum, price_height))},
+        {"x2", zx_number(center)},
+        {"y2", zx_number(chart_y(low, minimum, maximum, price_height))},
+        {"stroke", color},
+        {"stroke-width", zx_number(1)},
+        {"aria-hidden", zx_utf8(r, "true")}};
     ZxUiProperty shape[] = {{"x", zx_number(center - body / 2)},
                             {"y", zx_number(fmin(top, bottom))},
                             {"width", zx_number(body)},
@@ -205,15 +204,14 @@ static ZxValue candle_marks(ZxRuntime *r, CandleEvents events, ZxValue up, ZxVal
     ZxValue bar = chart_get(r, candle, "volume");
     if (volume && bar.type == ZX_NUMBER && isfinite(bar.number)) {
       double height = fmax(1, floor(bar.number * volume_height / volume_max));
-      ZxUiProperty column[] = {{"x", zx_number(center - body / 2)},
-                               {"y",
-                                zx_number(price_height + volume_gap + volume_height -
-                                          height)},
-                               {"width", zx_number(body)},
-                               {"height", zx_number(height)},
-                               {"fill", color},
-                               {"fill-opacity", zx_number(0.45)},
-                               {"aria-hidden", zx_utf8(r, "true")}};
+      ZxUiProperty column[] = {
+          {"x", zx_number(center - body / 2)},
+          {"y", zx_number(price_height + volume_gap + volume_height - height)},
+          {"width", zx_number(body)},
+          {"height", zx_number(height)},
+          {"fill", color},
+          {"fill-opacity", zx_number(0.45)},
+          {"aria-hidden", zx_utf8(r, "true")}};
       parts[2] = zx_ui_element(r, "rect", column, CHART_COUNT(column), NULL, 0);
       part_count = 3;
     }
@@ -231,7 +229,8 @@ static ZxValue candle_outline(ZxRuntime *r, CandleEvents events, double index,
   double body = candle_body_width(events.width, count);
   double center = (index + 0.5) * events.width / count;
   double top = chart_y(chart_number(r, candle, "high"), minimum, maximum, price_height),
-         bottom = chart_y(chart_number(r, candle, "low"), minimum, maximum, price_height);
+         bottom =
+             chart_y(chart_number(r, candle, "low"), minimum, maximum, price_height);
   ZxUiProperty properties[] = {{"x", zx_number(center - body / 2 - 1)},
                                {"y", zx_number(top - 1)},
                                {"width", zx_number(body + 2)},
@@ -269,8 +268,21 @@ static ZxValue chart_render_candles(ZxRuntime *r, ZxValue self, const ZxValue *a
   (void)count;
   ChartView view = chart_view(self);
 
-  enum { ROWS, SELECTED, LABEL, HELP, FIRST, LAST, EVENT, ROW, DATES, DETAIL, HINT,
-         TOOLTIP, COUNT };
+  enum {
+    ROWS,
+    SELECTED,
+    LABEL,
+    HELP,
+    FIRST,
+    LAST,
+    EVENT,
+    ROW,
+    DATES,
+    DETAIL,
+    HINT,
+    TOOLTIP,
+    COUNT
+  };
 
   ZxValue held[COUNT] = {0};
   ZxRoots guard = {r->roots, held, COUNT};
@@ -305,10 +317,14 @@ static ZxValue chart_render_candles(ZxRuntime *r, ZxValue self, const ZxValue *a
   double width = fmax(16, floor(available) - 34 - axis_width);
   ZxValue id = chart_get(r, view.props, "id");
   ZxValue plot_id = chart_id(r, id, "-plot");
-  ZxUiProperty capture[] = {{"state", view.state},       {"props", view.props},
-                            {"id", id},                  {"plot", plot_id},
-                            {"rows", held[ROWS]},        {"selection", held[SELECTED]},
-                            {"width", zx_number(width)}, {"height", zx_number(height)}};
+  ZxUiProperty capture[] = {{"state", view.state},
+                            {"props", view.props},
+                            {"id", id},
+                            {"plot", plot_id},
+                            {"rows", held[ROWS]},
+                            {"selection", held[SELECTED]},
+                            {"width", zx_number(width)},
+                            {"height", zx_number(height)}};
   held[EVENT] = chart_object(r, capture, CHART_COUNT(capture));
   CandleEvents events = candle_events(r, held[EVENT]);
   double selected = chart_number(r, held[SELECTED], "index");
@@ -326,8 +342,8 @@ static ZxValue chart_render_candles(ZxRuntime *r, ZxValue self, const ZxValue *a
   size_t layer_count = 0;
   if (chart_visible(r, plot_id)) {
     layers[layer_count++] = chart_grid(r, width, price_height, zx_void());
-    layers[layer_count++] = candle_marks(r, events, up, down, minimum, maximum, volume,
-                                         volume_max);
+    layers[layer_count++] =
+        candle_marks(r, events, up, down, minimum, maximum, volume, volume_max);
     if (picked) {
       layers[layer_count++] = candle_outline(r, events, selected, minimum, maximum);
     }
@@ -340,9 +356,9 @@ static ZxValue chart_render_candles(ZxRuntime *r, ZxValue self, const ZxValue *a
                         {"aria-label", held[LABEL]},
                         {"onPointerMove", hover},
                         {"onPointerLeave", chart_leave(r, view)}};
-  ZxValue row[] = {chart_scale(r, zx_number(maximum), zx_number(minimum), axis_width,
-                               height),
-                   zx_ui_element(r, "svg", svg, CHART_COUNT(svg), layers, layer_count)};
+  ZxValue row[] = {
+      chart_scale(r, zx_number(maximum), zx_number(minimum), axis_width, height),
+      zx_ui_element(r, "svg", svg, CHART_COUNT(svg), layers, layer_count)};
   held[ROW] = chart_div(r, "value-chart-row", row, CHART_COUNT(row));
   held[DATES] = chart_dates(r, held[FIRST], held[LAST]);
   if (detail.type == ZX_STRING && detail.heap->length) {
@@ -373,8 +389,8 @@ static ZxValue native_candles(ZxRuntime *r, ZxValue self, const ZxValue *args,
   }
   ZxValue props = args[0];
   ZxValue captures[] = {self.heap->items[0], props, args[1]};
-  ZxValue content = zx_native_closure(r, chart_render_candles, captures,
-                                      CHART_COUNT(captures));
+  ZxValue content =
+      zx_native_closure(r, chart_render_candles, captures, CHART_COUNT(captures));
   ZxUiProperty properties[] = {{"id", chart_get(r, props, "id")},
                                {"className", zx_utf8(r, "value-chart")},
                                {"role", zx_utf8(r, "group")},
