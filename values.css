@@ -2,9 +2,9 @@
   box-sizing: border-box;
   padding: 12px;
   margin: 10px 0 0;
-  border: 1px solid #e2e2e2;
+  border: 1px solid var(--mui-divider);
   border-radius: 12px;
-  background: #ffffff;
+  background: var(--mui-surface);
 }
 .value-chart-row {
   display: flex;
@@ -17,7 +17,7 @@
 .value-chart-scale p {
   margin: 0;
   font-size: 10px;
-  color: #606060;
+  color: var(--mui-text-secondary);
 }
 .value-chart-space {
   flex-grow: 1;
@@ -29,10 +29,10 @@
 .value-chart-dates p {
   margin: 0;
   font-size: 10px;
-  color: #606060;
+  color: var(--mui-text-secondary);
 }
 .value-chart-detail {
   margin: 8px 0 0;
   font-size: 12px;
-  color: #606060;
+  color: var(--mui-text-secondary);
 }

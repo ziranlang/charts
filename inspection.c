@@ -62,7 +62,8 @@ static ZxValue native_clear(ZxRuntime *r, ZxValue self, const ZxValue *args,
                                 count > 1 && zx_truth(args[1])));
 }
 
-void zx_charts_register(ZxRuntime *r) {
+void zx_charts_register(ZxRuntime *r, void *host) {
+  (void)host;
   ZxUiProperty current = {"current", empty(r)};
   ZxValue state = chart_object(r, &current, 1);
   zx_register_native_with_captures(r, "charts.inspection", native_inspection, &state,

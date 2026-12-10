@@ -4,6 +4,10 @@ Native C charts backed by CSS and the optional SVG renderer. Import `BarChart`
 from `ziran/charts/bars`, `ValueChart` from `ziran/charts/values`, or `LineChart`
 from `ziran/charts/lines`. Geometry and series helpers have no UI dependency.
 
+Chart surfaces, borders and axis labels use the host theme's `--mui-surface`,
+`--mui-divider` and `--mui-text-secondary` tokens, so charts follow light and
+dark themes.
+
 `ValueChart.slots` accepts a number or a function returning the current slot
 count. Use a function when a control changes the chart's date range so point
 positions and daily averages follow the selected range.
