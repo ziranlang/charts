@@ -3,216 +3,165 @@
 #include <math.h>
 #include <stdlib.h>
 
-ZxValue chart_value(ZxRuntime *r, ZxValue props, const char *name) {
-  ZxValue value = chart_get(r, props, name);
-  return value.type == ZX_FUNCTION ? zx_call(r, value, NULL, 0) : value;
+zx_value chart_value(zx_value props, const char *name) {
+  zx_value value = chart_get(props, name);
+  return u_is_function(value) ? zxv_call0(value) : value;
 }
 
-ZxValue chart_text_join(ZxRuntime *r, ZxValue first, const char *separator,
-                        ZxValue last) {
-  char *left = zx_to_utf8(r, first), *right = zx_to_utf8(r, last);
-  ChartText text = {0};
-  chart_append(&text, left);
-  chart_append(&text, separator);
-  chart_append(&text, right);
-  free(left);
-  free(right);
-  return chart_finish(r, &text);
+zx_value chart_text_join(zx_value first, const char *separator, zx_value last) {
+  return zxv_concat(u_suffix(chart_display_text(first), separator),
+                    chart_display_text(last));
 }
 
-ZxValue chart_id(ZxRuntime *r, ZxValue id, const char *suffix) {
-  char *base = zx_to_utf8(r, id);
-  ChartText text = {0};
-  chart_append(&text, base);
-  chart_append(&text, suffix);
-  free(base);
-  return chart_finish(r, &text);
+zx_value chart_id(zx_value id, const char *suffix) {
+  return u_suffix(chart_display_text(id), suffix);
 }
 
-ZxValue chart_point_id(ZxRuntime *r, ZxValue id, size_t index) {
-  char suffix[48];
-  snprintf(suffix, sizeof suffix, "-point-%zu", index);
-  return chart_id(r, id, suffix);
+zx_value chart_point_id(zx_value id, size_t index) {
+  return u_number_suffix(chart_id(id, "-point-"), index, "");
 }
 
-ZxValue chart_bounds(ZxRuntime *r, ZxValue id) {
-  if (!r->bounds) {
-    return zx_void();
-  }
-  char *name = zx_to_utf8(r, id);
-  ZxValue bounds = r->bounds(r, name);
-  free(name);
-  return bounds;
+zx_value chart_bounds(zx_value id) {
+  zx_value capabilities = zxv_ui_capabilities();
+  return zxv_truth(u_get(capabilities, "bounds")) ? zxv_bounds(chart_display_text(id))
+                                                  : zxv_undefined();
 }
 
-int chart_visible(ZxRuntime *r, ZxValue plot) {
-  if (!r->viewport) {
+int chart_visible(zx_value plot) {
+  if (!zxv_truth(u_get(zxv_ui_capabilities(), "viewport"))) {
     return 0;
   }
-  ZxValue box = chart_bounds(r, plot);
-  double y = chart_number(r, box, "y");
-  return y < chart_number(r, r->viewport(r), "height") &&
-         y + chart_number(r, box, "height") > 0;
+  zx_value box = chart_bounds(plot);
+  double y = chart_number(box, "y");
+  return y < chart_number(zxv_viewport(), "height") &&
+         y + chart_number(box, "height") > 0;
 }
 
-int chart_plot_point(ZxRuntime *r, ZxValue plot, ZxValue event, double width,
-                     double height, ChartCoordinate *point) {
-  ZxValue box = chart_bounds(r, plot);
-  double box_width = chart_number(r, box, "width");
-  double box_height = chart_number(r, box, "height");
+int chart_plot_point(zx_value plot, zx_value event, double width, double height,
+                     ChartCoordinate *point) {
+  zx_value box = chart_bounds(plot);
+  double box_width = chart_number(box, "width");
+  double box_height = chart_number(box, "height");
   if (!(box_width > 0 && box_height > 0 && width > 0 && height > 0)) {
     return 0;
   }
   /* SVG viewBox uses centered, uniform scaling. Its origin includes the margin. */
-  double scale = fmin(box_width / width, box_height / height);
-  double x = chart_number(r, event, "clientX") - chart_number(r, box, "x");
-  double y = chart_number(r, event, "clientY") - chart_number(r, box, "y");
-  *point = (ChartCoordinate){(x - (box_width - width * scale) / 2) / scale - 4,
-                             (y - (box_height - height * scale) / 2) / scale - 4};
-  return isfinite(point->x) && isfinite(point->y);
+  double scale = chart_min(box_width / width, box_height / height);
+  double x = chart_number(event, "clientX") - chart_number(box, "x");
+  double y = chart_number(event, "clientY") - chart_number(box, "y");
+  point->x = (x - (box_width - width * scale) / 2) / scale - 4;
+  point->y = (y - (box_height - height * scale) / 2) / scale - 4;
+  return u_is_finite(point->x) && u_is_finite(point->y);
 }
 
-ZxValue chart_view_box(ZxRuntime *r, double width, double height) {
-  ChartText text = {0};
+zx_value chart_view_box(double width, double height) {
+  ChartText text = {zxv_undefined(), 0};
   chart_append(&text, "-4 -4 ");
   chart_append_point(&text, width, " ", height);
-  return chart_finish(r, &text);
+  return chart_finish(&text);
 }
 
-ZxValue chart_paragraph(ZxRuntime *r, ZxValue value) {
-  return zx_ui_element(r, "p", NULL, 0, &value, 1);
+zx_value chart_paragraph(zx_value value) {
+  return chart_element("p", NULL, 0, &value, 1);
 }
 
-ZxValue chart_div(ZxRuntime *r, const char *class_name, const ZxValue *children,
-                  size_t count) {
-  ZxUiProperty style = {"className", zx_utf8(r, class_name)};
-  return zx_ui_element(r, "div", &style, 1, children, count);
+zx_value chart_div(const char *class_name, const zx_value *children, size_t count) {
+  ChartProperty style = {"className", zxv_string(class_name)};
+  return chart_element("div", &style, 1, children, count);
 }
 
-ZxValue chart_scale(ZxRuntime *r, ZxValue top, ZxValue bottom, double axis,
-                    double height) {
-  ZxUiProperty properties[] = {{"className", zx_utf8(r, "value-chart-scale")},
-                               {"width", zx_number(axis)},
-                               {"height", zx_number(height)}};
-  ZxValue children[] = {chart_paragraph(r, top),
-                        chart_div(r, "value-chart-space", NULL, 0),
-                        chart_paragraph(r, bottom)};
-  return zx_ui_element(r, "div", properties, CHART_COUNT(properties), children,
+zx_value chart_scale(zx_value top, zx_value bottom, double axis, double height) {
+  ChartProperty properties[] = {{"className", zxv_string("value-chart-scale")},
+                                {"width", zxv_number(axis)},
+                                {"height", zxv_number(height)}};
+  zx_value children[] = {chart_paragraph(top), chart_div("value-chart-space", NULL, 0),
+                         chart_paragraph(bottom)};
+  return chart_element("div", properties, CHART_COUNT(properties), children,
                        CHART_COUNT(children));
 }
 
-ZxValue chart_dates(ZxRuntime *r, ZxValue first, ZxValue last) {
-  ZxValue children[] = {chart_paragraph(r, first),
-                        chart_div(r, "value-chart-space", NULL, 0),
-                        chart_paragraph(r, last)};
-  return chart_div(r, "value-chart-dates", children, CHART_COUNT(children));
+zx_value chart_dates(zx_value first, zx_value last) {
+  zx_value children[] = {chart_paragraph(first),
+                         chart_div("value-chart-space", NULL, 0),
+                         chart_paragraph(last)};
+  return chart_div("value-chart-dates", children, CHART_COUNT(children));
 }
 
-ZxValue chart_detail(ZxRuntime *r, ZxValue id, ZxValue detail) {
-  ZxUiProperty properties[] = {{"id", chart_id(r, id, "-detail")},
-                               {"className", zx_utf8(r, "value-chart-detail")},
-                               {"aria-live", zx_utf8(r, "polite")}};
-  return zx_ui_element(r, "p", properties, CHART_COUNT(properties), &detail, 1);
+zx_value chart_detail(zx_value id, zx_value detail) {
+  ChartProperty properties[] = {{"id", chart_id(id, "-detail")},
+                                {"className", zxv_string("value-chart-detail")},
+                                {"aria-live", zxv_string("polite")}};
+  return chart_element("p", properties, CHART_COUNT(properties), &detail, 1);
 }
 
-static ZxValue grid_line(ZxRuntime *r, double y, double width) {
-  ZxUiProperty properties[] = {{"x1", zx_number(0)},
-                               {"y1", zx_number(y)},
-                               {"x2", zx_number(width)},
-                               {"y2", zx_number(y)}};
-  return zx_ui_element(r, "line", properties, CHART_COUNT(properties), NULL, 0);
+static zx_value grid_line(double y, double width) {
+  ChartProperty properties[] = {{"x1", zxv_number(0)},
+                                {"y1", zxv_number(y)},
+                                {"x2", zxv_number(width)},
+                                {"y2", zxv_number(y)}};
+  return chart_element("line", properties, CHART_COUNT(properties), NULL, 0);
 }
 
-ZxValue chart_grid(ZxRuntime *r, double width, double height, ZxValue separators) {
-  ZxUiProperty properties[] = {{"stroke", zx_utf8(r, "#dedede")},
-                               {"stroke-width", zx_number(1)},
-                               {"fill", zx_utf8(r, "none")},
-                               {"aria-hidden", zx_utf8(r, "true")}};
-  ZxUiProperty cuts = {"points", chart_grid_points(r, separators, height)};
-  ZxValue children[] = {grid_line(r, 0, width), grid_line(r, height, width),
-                        zx_ui_element(r, "polyline", &cuts, 1, NULL, 0)};
-  return zx_ui_element(r, "g", properties, CHART_COUNT(properties), children,
-                       separators.type == ZX_VOID ? 2 : 3);
+zx_value chart_grid(double width, double height, zx_value separators) {
+  ChartProperty properties[] = {{"stroke", zxv_string("#dedede")},
+                                {"stroke-width", zxv_number(1)},
+                                {"fill", zxv_string("none")},
+                                {"aria-hidden", zxv_string("true")}};
+  ChartProperty cuts = {"points", chart_grid_points(separators, height)};
+  zx_value children[] = {grid_line(0, width), grid_line(height, width),
+                         chart_element("polyline", &cuts, 1, NULL, 0)};
+  return chart_element("g", properties, CHART_COUNT(properties), children,
+                       u_is_undefined(separators) ? 2 : 3);
 }
 
-ChartView chart_view(ZxValue self) {
-  return (ChartView){self.heap->items[0], self.heap->items[1], self.heap->items[2]};
+ChartView chart_view(zx_value self) {
+  return (ChartView){u_at(self, 0), u_at(self, 1), u_at(self, 2)};
 }
 
-static ZxValue constant(ZxRuntime *r, ZxValue self, const ZxValue *args, size_t count) {
-  (void)r;
+static zx_value constant(zx_value self, zx_value args) {
   (void)args;
-  (void)count;
-  return self.heap->items[0];
+  return self;
 }
 
-static ZxValue clear(ZxRuntime *r, ZxValue self, const ZxValue *args, size_t count) {
+static zx_value clear(zx_value self, zx_value args) {
   (void)args;
-  (void)count;
-  const ZxValue *capture = self.heap->items;
-  return zx_boolean(chart_clear(r, capture[0], capture[1], zx_truth(capture[2])));
+  return zxv_boolean(
+      chart_clear(u_at(self, 0), u_at(self, 1), zxv_truth(u_at(self, 2))));
 }
 
-ZxValue chart_leave(ZxRuntime *r, ChartView view) {
-  ZxValue captures[] = {view.state, chart_get(r, view.props, "id"), zx_boolean(1)};
-  return zx_native_closure(r, clear, captures, CHART_COUNT(captures));
+zx_value chart_leave(ChartView view) {
+  zx_value captures[] = {view.state, chart_get(view.props, "id"), zxv_boolean(1)};
+  return zxv_bind(clear, u_array(captures, CHART_COUNT(captures)));
 }
 
-ZxValue chart_tooltip(ZxRuntime *r, ChartView view, ZxValue text,
-                      ChartCoordinate point) {
-  ZxValue id = chart_get(r, view.props, "id");
-  ZxValue open = zx_boolean(text.type == ZX_STRING && text.heap->length != 0);
-  ZxValue location = chart_coordinate(r, point);
-  ZxValue captures[] = {view.state, id, zx_boolean(0)};
-  ZxUiProperty properties[] = {
-      {"id", chart_id(r, id, "-tooltip")},
-      {"anchor", chart_id(r, id, "-plot")},
+zx_value chart_tooltip(ChartView view, zx_value text, ChartCoordinate point) {
+  zx_value id = chart_get(view.props, "id");
+  zx_value open = zxv_boolean(zxv_is_string(text) && u_length(text) != 0);
+  zx_value location = chart_coordinate(point);
+  zx_value captures[] = {view.state, id, zxv_boolean(0)};
+  ChartProperty properties[] = {
+      {"id", chart_id(id, "-tooltip")},
+      {"anchor", chart_id(id, "-plot")},
       {"within", id},
-      {"open", zx_native_closure(r, constant, &open, 1)},
-      {"text", zx_native_closure(r, constant, &text, 1)},
-      {"point", zx_native_closure(r, constant, &location, 1)},
-      {"onClose", zx_native_closure(r, clear, captures, CHART_COUNT(captures))}};
-  ZxValue props = chart_object(r, properties, CHART_COUNT(properties));
-  ZxRoots guard = {r->roots, &props, 1};
-  r->roots = &guard;
-  ZxValue tooltip = zx_call(r, view.tooltip, &props, 1);
-  r->roots = guard.parent;
-  return tooltip;
+      {"open", zxv_bind(constant, open)},
+      {"text", zxv_bind(constant, text)},
+      {"point", zxv_bind(constant, location)},
+      {"onClose", zxv_bind(clear, u_array(captures, CHART_COUNT(captures)))}};
+  zx_value props = chart_object(properties, CHART_COUNT(properties));
+  return zxv_call1(view.tooltip, props);
 }
 
-static ZxValue chart_root(ZxRuntime *r, ZxValue self, const ZxValue *args, size_t count,
-                          const char *class_name, ZxNative render) {
-  if (count != 2 || args[0].type != ZX_OBJECT || args[1].type != ZX_FUNCTION) {
-    zx_error("chart view requires chart props and a tooltip component");
+zx_value chart_root(zx_value props, zx_value tooltip, const char *class_name,
+                    zx_value (*render)(zx_value, zx_value)) {
+  if (!u_is_object(props) || !u_is_function(tooltip)) {
+    chart_error("chart view requires chart props and a tooltip component");
   }
-  ZxValue props = args[0];
-  ZxValue captures[] = {self.heap->items[0], props, args[1]};
-  ZxValue content = zx_native_closure(r, render, captures, CHART_COUNT(captures));
-  ZxUiProperty properties[] = {{"id", chart_get(r, props, "id")},
-                               {"className", zx_utf8(r, class_name)},
-                               {"role", zx_utf8(r, "group")},
-                               {"aria-label", chart_get(r, props, "label")},
-                               {"width", chart_get(r, props, "width")}};
-  return zx_ui_element(r, "div", properties, CHART_COUNT(properties), &content, 1);
-}
-
-static ZxValue native_bars(ZxRuntime *r, ZxValue self, const ZxValue *args,
-                           size_t count) {
-  return chart_root(r, self, args, count, "bar-chart", chart_render_bars);
-}
-
-static ZxValue native_values(ZxRuntime *r, ZxValue self, const ZxValue *args,
-                             size_t count) {
-  return chart_root(r, self, args, count, "value-chart", chart_render_values);
-}
-
-static ZxValue native_lines(ZxRuntime *r, ZxValue self, const ZxValue *args,
-                            size_t count) {
-  return chart_root(r, self, args, count, "value-chart", chart_render_lines);
-}
-
-void zx_charts_view_register(ZxRuntime *r, ZxValue state) {
-  zx_register_native_with_captures(r, "charts.barChart", native_bars, &state, 1);
-  zx_register_native_with_captures(r, "charts.valueChart", native_values, &state, 1);
-  zx_register_native_with_captures(r, "charts.lineChart", native_lines, &state, 1);
+  zx_value captures[] = {chart_shared_state(), props, tooltip};
+  zx_value content = zxv_bind(render, u_array(captures, CHART_COUNT(captures)));
+  ChartProperty properties[] = {{"id", chart_get(props, "id")},
+                                {"className", zxv_string(class_name)},
+                                {"role", zxv_string("group")},
+                                {"aria-label", chart_get(props, "label")},
+                                {"width", chart_get(props, "width")}};
+  return chart_element("div", properties, CHART_COUNT(properties), &content, 1);
 }

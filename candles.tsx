@@ -1,4 +1,9 @@
-import { native } from "ziran";
+import { chart_candles_view } from "./candles.c";
+import "./chart.c";
+import "./geometry.c";
+import "./inspection.c";
+import "./series.c";
+import "./view.c";
 import { Tooltip } from "../ui/tooltip";
 import type { SeriesSelection } from "./series";
 import "./charts.css";
@@ -28,7 +33,7 @@ interface CandlesProps {
   down?: () => string;
 }
 
-const render = native("charts.candleChart") as (
+const render = chart_candles_view as (
   props: CandlesProps,
   tooltip: unknown
 ) => JSX.Element;

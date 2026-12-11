@@ -1,4 +1,13 @@
-import { native } from "ziran";
+import {
+  chart_series_x,
+  chart_series_y,
+  chart_series_strokes,
+  chart_segment_distance,
+  chart_nearest_series,
+  chart_series_selection,
+  chart_series_key
+} from "./series.c";
+import "./chart.c";
 
 export interface LinePoint {
   x: number;
@@ -28,24 +37,21 @@ export interface SeriesStroke {
   width: number;
 }
 
-export const seriesX = native("charts.seriesX") as (
-  point: LinePoint,
-  width: number
-) => number;
+export const seriesX = chart_series_x as (point: LinePoint, width: number) => number;
 
-export const seriesY = native("charts.seriesY") as (
+export const seriesY = chart_series_y as (
   series: LineSeries,
   point: LinePoint,
   height: number
 ) => number;
 
-export const seriesStrokes = native("charts.seriesStrokes") as (
+export const seriesStrokes = chart_series_strokes as (
   rows: LineSeries[],
   width: number,
   height: number
 ) => SeriesStroke[];
 
-export const segmentDistance = native("charts.segmentDistance") as (
+export const segmentDistance = chart_segment_distance as (
   x: number,
   y: number,
   x1: number,
@@ -54,7 +60,7 @@ export const segmentDistance = native("charts.segmentDistance") as (
   y2: number
 ) => number;
 
-export const nearestSeries = native("charts.nearestSeries") as (
+export const nearestSeries = chart_nearest_series as (
   rows: LineSeries[],
   selected: SeriesSelection,
   x: number,
@@ -64,12 +70,12 @@ export const nearestSeries = native("charts.nearestSeries") as (
   radius: number
 ) => SeriesSelection;
 
-export const seriesSelection = native("charts.seriesSelection") as (
+export const seriesSelection = chart_series_selection as (
   rows: LineSeries[],
   selection: SeriesSelection
 ) => number;
 
-export const seriesKey = native("charts.seriesKey") as (
+export const seriesKey = chart_series_key as (
   rows: LineSeries[],
   selection: SeriesSelection,
   key: string

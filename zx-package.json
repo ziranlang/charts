@@ -33,11 +33,10 @@
     }
   },
   "dependencies": {
-    "ziran/ui": "4d5b3cd11971b0e00d1c96f2c6bdc9bddc7bcdad"
+    "ziran/ui": "758e04f37a636daa154c8301a8a9d40ff8d380b9"
   },
-  "assets": ["charts.css", "values.css"],
-  "hosts": {
-    "native": "native.json",
-    "include": ["chart.h", "view.h"]
-  }
+  "assets": [
+    "charts.css",
+    "values.css"
+  ]
 }

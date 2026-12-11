@@ -1,91 +1,63 @@
 #include "chart.h"
 
-#include <math.h>
 #include <stdlib.h>
-#include <string.h>
 
-ZxValue chart_get(ZxRuntime *runtime, ZxValue value, const char *name) {
-  if (value.type == ZX_OBJECT) {
-    for (size_t i = 0; i < value.heap->length; i++) {
-      if (chart_is(value.heap->keys[i], name)) {
-        return value.heap->items[i];
-      }
-    }
-  } else if (value.type == ZX_TABLE) {
-    return zx_get(runtime, value, zx_utf8(runtime, name));
-  }
-  return zx_void();
+zx_value chart_get(zx_value value, const char *name) {
+  return u_is_object(value) ? u_get(value, name) : zxv_undefined();
 }
 
-size_t chart_count(ZxValue array) {
-  return array.type == ZX_ARRAY ? array.heap->length : 0;
+size_t chart_count(zx_value array) {
+  return zxv_is_array(array) ? u_length(array) : 0;
 }
 
-ZxValue chart_at(ZxValue array, size_t index) {
-  return index < chart_count(array) ? array.heap->items[index] : zx_void();
+zx_value chart_at(zx_value array, size_t index) {
+  return index < chart_count(array) ? u_at(array, index) : zxv_undefined();
 }
 
-double chart_number(ZxRuntime *runtime, ZxValue value, const char *name) {
-  ZxValue number = chart_get(runtime, value, name);
-  return number.type == ZX_NUMBER ? number.number : NAN;
+double chart_number(zx_value value, const char *name) {
+  zx_value number = chart_get(value, name);
+  return zxv_is_number(number) ? zxv_as_number(number) : 0.0 / 0.0;
 }
 
-int chart_equal(ZxValue left, ZxValue right) {
-  return left.type == ZX_STRING && right.type == ZX_STRING &&
-         left.heap->length == right.heap->length &&
-         (!left.heap->length || !memcmp(left.heap->text, right.heap->text,
-                                        left.heap->length * sizeof(uint16_t)));
+int chart_equal(zx_value left, zx_value right) {
+  return zxv_is_string(left) && zxv_is_string(right) && zxv_equal(left, right);
 }
 
-int chart_is(ZxValue value, const char *text) {
-  if (value.type != ZX_STRING || value.heap->length != strlen(text)) {
-    return 0;
-  }
-  for (size_t i = 0; i < value.heap->length; i++) {
-    if (value.heap->text[i] != (unsigned char)text[i]) {
-      return 0;
-    }
-  }
-  return 1;
+int chart_is(zx_value value, const char *text) {
+  return u_is(value, text);
 }
 
 size_t chart_slot(double value, size_t count) {
-  return value >= 0 && value < (double)count && value == trunc(value) ? (size_t)value
-                                                                      : count;
+  return value >= 0 && value < (double)count && value == u_trunc(value) ? (size_t)value
+                                                                        : count;
+}
+
+void chart_error(const char *message) {
+  zxv_throw(zxv_string(message));
 }
 
 void *chart_allocate(size_t count, size_t size) {
   void *memory = calloc(count ? count : 1, size);
   if (!memory) {
-    zx_error("out of memory building a chart");
+    chart_error("out of memory building a chart");
   }
   return memory;
 }
 
+void chart_append_value(ChartText *text, zx_value part) {
+  if (!text->length) {
+    text->parts = zxv_array();
+  }
+  u_push(text->parts, part);
+  text->length++;
+}
+
 void chart_append(ChartText *text, const char *part) {
-  size_t length = strlen(part);
-  if (length >= SIZE_MAX - text->length) {
-    zx_error("chart path is too large");
-  }
-  size_t needed = text->length + length + 1;
-  if (needed > text->capacity) {
-    size_t doubled = text->capacity <= SIZE_MAX / 2 ? text->capacity * 2 : SIZE_MAX;
-    size_t capacity = doubled < needed ? needed : doubled;
-    char *grown = realloc(text->data, capacity);
-    if (!grown) {
-      zx_error("out of memory building a chart path");
-    }
-    text->data = grown;
-    text->capacity = capacity;
-  }
-  memcpy(text->data + text->length, part, length + 1);
-  text->length += length;
+  chart_append_value(text, zxv_string(part));
 }
 
 void chart_append_number(ChartText *text, double number) {
-  char formatted[64];
-  zx_format_number(number, formatted, sizeof(formatted));
-  chart_append(text, formatted);
+  chart_append_value(text, zxv_to_string(zxv_number(number)));
 }
 
 void chart_append_point(ChartText *text, double x, const char *separator, double y) {
@@ -94,22 +66,83 @@ void chart_append_point(ChartText *text, double x, const char *separator, double
   chart_append_number(text, y);
 }
 
-ZxValue chart_finish(ZxRuntime *runtime, ChartText *text) {
-  ZxValue value = zx_utf8_bytes(runtime, text->data ? text->data : "", text->length);
-  free(text->data);
-  *text = (ChartText){0};
-  return value;
+zx_value chart_finish(ChartText *text) {
+  if (!text->length) {
+    return zxv_string("");
+  }
+  /* Merge adjacent pieces in passes to avoid copying a growing path per mark. */
+  size_t count = text->length;
+  while (count > 1) {
+    size_t merged = 0;
+    for (size_t i = 0; i < count; i += 2) {
+      zx_value part = u_at(text->parts, i);
+      if (i + 1 < count) {
+        part = zxv_concat(part, u_at(text->parts, i + 1));
+      }
+      zxv_set(text->parts, zxv_number(merged++), part);
+    }
+    count = merged;
+  }
+  return u_at(text->parts, 0);
 }
 
-ZxValue chart_object(ZxRuntime *runtime, const ZxUiProperty *properties, size_t count) {
-  ZxValue object = zx_object(runtime, NULL, NULL, 0);
+zx_value chart_display_text(zx_value value) {
+  zx_value text = zxv_to_string(value);
+  size_t length = u_length(text), end = length, start = 0;
+  ChartText normalized = {zxv_undefined(), 0};
+  /* Labels and IDs passed through the native UTF-8 C string boundary. */
+  for (size_t i = 0; i < length; i++) {
+    unsigned unit = u_code(text, i);
+    if (!unit) {
+      end = i;
+      break;
+    }
+    if (unit < 0xd800 || unit > 0xdfff) {
+      continue;
+    }
+    if (unit <= 0xdbff && i + 1 < length) {
+      unsigned next = u_code(text, i + 1);
+      if (next >= 0xdc00 && next <= 0xdfff) {
+        i++;
+        continue;
+      }
+    }
+    if (start < i) {
+      chart_append_value(&normalized,
+                         zxv_method2(text, "slice", zxv_number(start), zxv_number(i)));
+    }
+    chart_append_value(&normalized, zxv_char(0xfffd));
+    start = i + 1;
+  }
+  if (!normalized.length && end == length) {
+    return text;
+  }
+  if (start < end) {
+    chart_append_value(&normalized,
+                       zxv_method2(text, "slice", zxv_number(start), zxv_number(end)));
+  }
+  return chart_finish(&normalized);
+}
+
+zx_value chart_object(const ChartProperty *properties, size_t count) {
+  zx_value object = zxv_object();
   for (size_t i = 0; i < count; i++) {
-    zx_set(runtime, object, zx_utf8(runtime, properties[i].name), properties[i].value);
+    u_set(object, properties[i].name, properties[i].value);
   }
   return object;
 }
 
-ZxValue chart_coordinate(ZxRuntime *runtime, ChartCoordinate point) {
-  ZxUiProperty properties[] = {{"x", zx_number(point.x)}, {"y", zx_number(point.y)}};
-  return chart_object(runtime, properties, 2);
+zx_value chart_element(const char *tag, const ChartProperty *properties,
+                       size_t property_count, const zx_value *children,
+                       size_t child_count) {
+  zx_value node = zxv_object();
+  u_set(node, "tag", zxv_string(tag));
+  u_set(node, "props", chart_object(properties, property_count));
+  u_set(node, "children", u_array(children, child_count));
+  return node;
+}
+
+zx_value chart_coordinate(ChartCoordinate point) {
+  ChartProperty properties[] = {{"x", zxv_number(point.x)}, {"y", zxv_number(point.y)}};
+  return chart_object(properties, 2);
 }

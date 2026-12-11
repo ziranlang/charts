@@ -1,4 +1,13 @@
-import { native } from "ziran";
+import {
+  chart_y,
+  chart_pick_mark,
+  chart_geometry,
+  chart_average_line,
+  chart_rectangle_points,
+  chart_colored_bars,
+  chart_grid_points
+} from "./geometry.c";
+import "./chart.c";
 
 export interface ChartPoint {
   slot: number;
@@ -36,21 +45,21 @@ export interface ChartGeometry {
   line: string;
 }
 
-export const chartY = native("charts.chartY") as (
+export const chartY = chart_y as (
   value: number,
   minimum: number,
   maximum: number,
   height: number
 ) => number;
 
-export const nearestMark = native("charts.nearestMark") as (
+export const nearestMark = chart_pick_mark as (
   geometry: ChartGeometry,
   x: number,
   y: number,
   bars: boolean
 ) => number;
 
-export const chartGeometry = native("charts.chartGeometry") as (
+export const chartGeometry = chart_geometry as (
   points: ChartPoint[],
   bands: ChartBand[],
   slots: number,
@@ -61,7 +70,7 @@ export const chartGeometry = native("charts.chartGeometry") as (
   height: number
 ) => ChartGeometry;
 
-export const averageLine = native("charts.averageLine") as (
+export const averageLine = chart_average_line as (
   points: ChartPoint[],
   geometry: ChartGeometry,
   slots: number,
@@ -70,17 +79,17 @@ export const averageLine = native("charts.averageLine") as (
   height: number
 ) => string;
 
-export const rectanglePoints = native("charts.rectanglePoints") as (
+export const rectanglePoints = chart_rectangle_points as (
   rectangles: ChartRectangle[]
 ) => string;
 
-export const barPoints = native("charts.barPoints") as (
+export const barPoints = chart_colored_bars as (
   geometry: ChartGeometry,
   points: ChartPoint[],
   good: boolean
 ) => string;
 
-export const gridPoints = native("charts.gridPoints") as (
+export const gridPoints = chart_grid_points as (
   separators: number[],
   height: number
 ) => string;

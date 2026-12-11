@@ -1,4 +1,8 @@
-import { native } from "ziran";
+import { chart_values_view } from "./values.c";
+import "./chart.c";
+import "./geometry.c";
+import "./inspection.c";
+import "./view.c";
 import { Tooltip } from "../ui/tooltip";
 import type { ChartPoint, ChartBand } from "./geometry";
 import "./values.css";
@@ -24,7 +28,7 @@ interface ValueChartProps {
   averages?: boolean;
 }
 
-const render = native("charts.valueChart") as (
+const render = chart_values_view as (
   props: ValueChartProps,
   tooltip: unknown
 ) => JSX.Element;

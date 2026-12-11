@@ -2,77 +2,67 @@
 
 #include <math.h>
 
-static ZxValue snapshot(ZxRuntime *r, ZxValue chart, ZxValue key, double index,
-                        int pinned) {
-  ZxUiProperty properties[] = {{"chart", chart},
-                               {"key", key},
-                               {"index", zx_number(index)},
-                               {"pinned", zx_boolean(pinned)}};
-  return chart_object(r, properties, sizeof properties / sizeof properties[0]);
+static zx_value snapshot(zx_value chart, zx_value key, double index, int pinned) {
+  ChartProperty properties[] = {{"chart", chart},
+                                {"key", key},
+                                {"index", zxv_number(index)},
+                                {"pinned", zxv_boolean(pinned)}};
+  return chart_object(properties, sizeof properties / sizeof properties[0]);
 }
 
-static ZxValue empty(ZxRuntime *r) {
-  ZxValue blank = zx_utf8(r, "");
-  return snapshot(r, blank, blank, -1, 0);
+static zx_value empty(void) {
+  zx_value blank = zxv_string("");
+  return snapshot(blank, blank, -1, 0);
 }
 
-ZxValue chart_inspection(ZxRuntime *r, ZxValue state, ZxValue chart) {
-  ZxValue current = chart_get(r, state, "current");
-  return chart_equal(chart_get(r, current, "chart"), chart) ? current : empty(r);
+zx_value chart_inspection(zx_value state, zx_value chart) {
+  zx_value current = chart_get(state, "current");
+  return chart_equal(chart_get(current, "chart"), chart) ? current : empty();
 }
 
-int chart_inspect(ZxRuntime *r, ZxValue state, ZxValue chart, ZxValue key, double index,
+int chart_inspect(zx_value state, zx_value chart, zx_value key, double index,
                   int pinned) {
-  ZxValue current = chart_get(r, state, "current");
-  if (chart_equal(chart_get(r, current, "chart"), chart) &&
-      chart_equal(chart_get(r, current, "key"), key) &&
-      chart_number(r, current, "index") == index &&
-      zx_truth(chart_get(r, current, "pinned")) == pinned) {
+  zx_value current = chart_get(state, "current");
+  if (chart_equal(chart_get(current, "chart"), chart) &&
+      chart_equal(chart_get(current, "key"), key) &&
+      chart_number(current, "index") == index &&
+      zxv_truth(chart_get(current, "pinned")) == pinned) {
     return 0;
   }
-  zx_set(r, state, zx_utf8(r, "current"), snapshot(r, chart, key, index, pinned));
+  u_set(state, "current", snapshot(chart, key, index, pinned));
   return 1;
 }
 
-int chart_clear(ZxRuntime *r, ZxValue state, ZxValue chart, int hover_only) {
-  ZxValue current = chart_get(r, state, "current");
-  if (!chart_equal(chart_get(r, current, "chart"), chart) ||
-      (hover_only && zx_truth(chart_get(r, current, "pinned")))) {
+int chart_clear(zx_value state, zx_value chart, int hover_only) {
+  zx_value current = chart_get(state, "current");
+  if (!chart_equal(chart_get(current, "chart"), chart) ||
+      (hover_only && zxv_truth(chart_get(current, "pinned")))) {
     return 0;
   }
-  zx_set(r, state, zx_utf8(r, "current"), empty(r));
+  u_set(state, "current", empty());
   return 1;
 }
 
-static ZxValue native_inspection(ZxRuntime *r, ZxValue self, const ZxValue *args,
-                                 size_t count) {
-  return chart_inspection(r, self.heap->items[0], count ? args[0] : zx_void());
+static zx_value inspection_state;
+
+zx_value chart_shared_state(void) {
+  if (!u_is_object(inspection_state)) {
+    inspection_state = zxv_object();
+    u_set(inspection_state, "current", empty());
+  }
+  return inspection_state;
 }
 
-static ZxValue native_inspect(ZxRuntime *r, ZxValue self, const ZxValue *args,
-                              size_t count) {
-  double index = zx_check_number(args, count, 2, "charts.inspectChart");
-  return zx_boolean(chart_inspect(r, self.heap->items[0], args[0], args[1], index,
-                                  count > 3 && zx_truth(args[3])));
+zx_value chart_current_inspection(zx_value chart) {
+  return chart_inspection(chart_shared_state(), chart);
 }
 
-static ZxValue native_clear(ZxRuntime *r, ZxValue self, const ZxValue *args,
-                            size_t count) {
-  return zx_boolean(chart_clear(r, self.heap->items[0], count ? args[0] : zx_void(),
-                                count > 1 && zx_truth(args[1])));
+zx_value chart_set_inspection(zx_value chart, zx_value key, double index,
+                              zx_value pinned) {
+  return zxv_boolean(
+      chart_inspect(chart_shared_state(), chart, key, index, zxv_truth(pinned)));
 }
 
-void zx_charts_register(ZxRuntime *r, void *host) {
-  (void)host;
-  ZxUiProperty current = {"current", empty(r)};
-  ZxValue state = chart_object(r, &current, 1);
-  zx_register_native_with_captures(r, "charts.inspection", native_inspection, &state,
-                                   1);
-  zx_register_native_with_captures(r, "charts.inspectChart", native_inspect, &state, 1);
-  zx_register_native_with_captures(r, "charts.clearInspection", native_clear, &state,
-                                   1);
-  zx_charts_geometry_register(r);
-  zx_charts_series_register(r);
-  zx_charts_view_register(r, state);
-  zx_charts_candles_register(r, state);
+zx_value chart_clear_inspection(zx_value chart, zx_value hover_only) {
+  return zxv_boolean(chart_clear(chart_shared_state(), chart, zxv_truth(hover_only)));
 }

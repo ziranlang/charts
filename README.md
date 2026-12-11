@@ -1,6 +1,6 @@
 # Charts
 
-Native C charts backed by CSS and the SVG renderer. Import `BarChart`
+Charts implemented in portable C and compiled to ZX, backed by CSS and the SVG renderer. Import `BarChart`
 from `ziran/charts/bars`, `ValueChart` from `ziran/charts/values`, or `LineChart`
 from `ziran/charts/lines`. Geometry and series helpers have no UI dependency.
 
