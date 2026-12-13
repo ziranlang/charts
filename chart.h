@@ -53,6 +53,7 @@ zx_value chart_element(const char *tag, const ChartProperty *properties,
                        size_t child_count);
 zx_value chart_coordinate(ChartCoordinate point);
 
+double chart_candle_body_width(double width, double count);
 double chart_y(double value, double minimum, double maximum, double height);
 zx_value chart_geometry(zx_value points, zx_value bands, double slots, zx_value mode,
                         double minimum, double maximum, double width, double height);

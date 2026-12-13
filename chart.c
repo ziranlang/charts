@@ -146,3 +146,7 @@ zx_value chart_coordinate(ChartCoordinate point) {
   ChartProperty properties[] = {{"x", zxv_number(point.x)}, {"y", zxv_number(point.y)}};
   return chart_object(properties, 2);
 }
+
+double chart_candle_body_width(double width, double count) {
+  return chart_max(1, chart_min(13, floor(width / count) - 2));
+}

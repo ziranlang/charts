@@ -155,16 +155,12 @@ static zx_value candle_detail(zx_value rows, double picked) {
   return chart_finish(&text);
 }
 
-static double candle_body_width(double width, double count) {
-  return chart_max(1, chart_min(13, floor(width / count) - 2));
-}
-
 static zx_value candle_marks(CandleEvents events, zx_value up, zx_value down,
                              double minimum, double maximum, int volume,
                              double volume_max) {
   double count = (double)chart_count(events.rows);
   zx_value *marks = chart_allocate((size_t)count, sizeof(*marks));
-  double body = candle_body_width(events.width, count);
+  double body = chart_candle_body_width(events.width, count);
   for (size_t i = 0; i < (size_t)count; i++) {
     zx_value candle = chart_at(events.rows, i);
     double open = chart_number(candle, "open"), high = chart_number(candle, "high"),
@@ -222,7 +218,7 @@ static zx_value candle_outline(CandleEvents events, double index, double minimum
                                double maximum) {
   zx_value candle = chart_at(events.rows, (size_t)index);
   double count = (double)chart_count(events.rows);
-  double body = candle_body_width(events.width, count);
+  double body = chart_candle_body_width(events.width, count);
   double center = (index + 0.5) * events.width / count;
   double top = chart_y(chart_number(candle, "high"), minimum, maximum, price_height),
          bottom = chart_y(chart_number(candle, "low"), minimum, maximum, price_height);

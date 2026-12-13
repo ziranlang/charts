@@ -27,12 +27,17 @@
       "source": "values.tsx",
       "kind": "library"
     },
+    "lightweight-charts": {
+      "source": "lightweight-charts.ts",
+      "kind": "library"
+    },
     "candles": {
       "source": "candles.tsx",
       "kind": "library"
     }
   },
   "dependencies": {
+    "ziran/time": "3cc463ce4288266705d60fc2b0b946763f3ec5c9",
     "ziran/ui": "059c45cce8c224f8e637dcd3572c3843fe6e837f"
   },
   "assets": [

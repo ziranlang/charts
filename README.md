@@ -46,3 +46,17 @@ candle by its plot coordinates, keyboard activation selects that exact candle,
 and Escape or an outside press dismisses the label. Selection uses the same
 `SeriesSelection` values as the line charts, so one `selected`/`onSelect` pair
 can drive a candlestick chart and its table views together.
+
+## Imperative time-series charts
+
+`ziran/charts/lightweight-charts` provides `createChart` and `createSeriesMarkers`
+for line, baseline, candlestick and histogram series. Pass ascending, unique
+ISO date strings or UTC seconds to `setData`. The panes share a timeline,
+including whitespace rows, with independent price ranges. An empty
+`priceScaleId` creates an overlay scale within a pane.
+
+The chart owns an SVG inside the supplied element. Set the container dimensions
+for `autoSize` or pass `width` and `height`. Time coordinates are relative to the
+plot, and price coordinates are relative to the series' pane. Pointer movement,
+clicks, wheel zoom and drag panning use the same scales. Call `chart.remove()`
+when the view unmounts to detach the input and resize listeners and the SVG.
