@@ -1,6 +1,7 @@
 {
   "format": 1,
   "name": "ziran/charts",
+  "license": "BSD-3-Clause",
   "description": "Bar, value and line charts.",
   "entries": {
     "bars": {
@@ -41,6 +42,7 @@
     "ziran/ui": "059c45cce8c224f8e637dcd3572c3843fe6e837f"
   },
   "assets": [
+    "LICENSE",
     "charts.css",
     "values.css"
   ]
