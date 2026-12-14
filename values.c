@@ -178,7 +178,6 @@ static zx_value chart_render_values(zx_value self, zx_value args) {
     LABEL,
     ROW,
     TOOLTIP,
-    EMPTY,
     DATES,
     DETAIL,
     VALUES
@@ -215,11 +214,13 @@ static zx_value chart_render_values(zx_value self, zx_value args) {
   zx_value tooltip =
       chart_get(chart_at(values[POINTS], chart_slot(inspected, point_count)), "label");
   ChartCoordinate point = {0, 0};
-  if (point_count) {
+  {
     zx_value layers[7];
     size_t layer_count = 0;
     zx_value click = zxv_undefined(), hover = zxv_undefined();
-    if (chart_visible(plot)) {
+    if (!point_count) {
+      layers[layer_count++] = chart_grid(width - 8, height - 8, zxv_undefined());
+    } else if (chart_visible(plot)) {
       zx_value geometry = chart_geometry(values[POINTS], values[BANDS], slots, mode,
                                          minimum, maximum, width - 8, height - 8);
       zx_value marks = chart_get(geometry, "marks");
@@ -265,9 +266,7 @@ static zx_value chart_render_values(zx_value self, zx_value args) {
         chart_scale(values[TOP], values[BOTTOM], axis, height),
         chart_element("svg", props, CHART_COUNT(props), layers, layer_count)};
     values[ROW] = chart_div("value-chart-row", row, CHART_COUNT(row));
-  } else {
-    ChartProperty space = {"height", zxv_number(height)};
-    values[EMPTY] = chart_element("div", &space, 1, NULL, 0);
+
   }
   if (u_length(values[FIRST])) {
     values[DATES] = chart_dates(values[FIRST], values[LAST]);
