@@ -68,7 +68,7 @@ zx_value chart_geometry(zx_value points, zx_value bands, double slots, zx_value 
     }
     double cx = cell * (slot + 0.5);
     if (lines) {
-      cx = width * slot / chart_max(1, count - 1);
+      cx = count > 1 ? width * slot / (count - 1) : width / 2;
     } else if (spread) {
       cx = cell * (slot + (placed[slot] + 1.0) / (counts[slot] + 1.0));
     }
