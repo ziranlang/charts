@@ -2,7 +2,7 @@
   "format": 1,
   "name": "ziran/charts",
   "license": "BSD-3-Clause",
-  "description": "Bar, value and line charts.",
+  "description": "Bar, value and line charts, and the charts of MUI X.",
   "entries": {
     "bars": {
       "source": "bars.tsx",
@@ -35,15 +35,21 @@
     "candles": {
       "source": "candles.tsx",
       "kind": "library"
+    },
+    "x-charts": {
+      "source": "x-charts.tsx",
+      "kind": "library"
     }
   },
   "dependencies": {
+    "ziran/react": "938715fb31dd7e737dadfed68880ca86553dffa8",
     "ziran/time": "3c3536df907e8d25736bb3f279f9fdc40c7947c9",
     "ziran/ui": "31479a4e308c93eae604aba1a8741e2d91f101e8"
   },
   "assets": [
     "LICENSE",
     "charts.css",
-    "values.css"
+    "values.css",
+    "x-charts.css"
   ]
 }

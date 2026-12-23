@@ -60,3 +60,8 @@ for `autoSize` or pass `width` and `height`. Time coordinates are relative to th
 plot, and price coordinates are relative to the series' pane. Pointer movement,
 clicks, wheel zoom and drag panning use the same scales. Call `chart.remove()`
 when the view unmounts to detach the input and resize listeners and the SVG.
+
+## MUI X Charts
+
+`ziran/charts/x-charts` is unfinished: only `BarChart`, with known differences from
+`@mui/x-charts` 9.20.0. Don't use it in an app yet.

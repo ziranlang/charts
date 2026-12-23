@@ -1,0 +1,947 @@
+#include "x-frame.h"
+
+#include <math.h>
+#include <stdlib.h>
+#include <string.h>
+
+int x_missing(zx_value value) {
+  return u_is_undefined(value) || u_is_null(value);
+}
+
+zx_value x_or(zx_value value, zx_value otherwise) {
+  return x_missing(value) ? otherwise : value;
+}
+
+double x_number(zx_value props, const char *name, double otherwise) {
+  zx_value value = chart_get(props, name);
+  return zxv_is_number(value) ? zxv_as_number(value) : otherwise;
+}
+
+/* The data of a series or an axis: its own, or a column of the dataset. */
+zx_value x_dataset(zx_value dataset, zx_value config) {
+  zx_value data = chart_get(config, "data"), key = chart_get(config, "dataKey");
+  zx_value getter = chart_get(config, "valueGetter");
+  if (!u_is_undefined(data) || (u_is_undefined(key) && !u_is_function(getter))) {
+    return data;
+  }
+  if (!zxv_is_array(dataset)) {
+    chart_error("MUI X Charts: `dataKey` and `valueGetter` need a `dataset`");
+  }
+  zx_value values = zxv_array();
+  for (size_t i = 0; i < chart_count(dataset); i++) {
+    zx_value row = u_at(dataset, i);
+    u_push(values, u_is_function(getter) ? zxv_call1(getter, row) : zxv_get(row, key));
+  }
+  return values;
+}
+
+void x_text_size(zx_value text, double size, double weight, double *width,
+                 double *height) {
+  zx_value box = zxv_call3(zxv_native("window.textSize"), chart_display_text(text),
+                           zxv_number(size), zxv_number(weight));
+  *width = zxv_is_array(box) ? u_at_number(box, 0) : 0;
+  /* The sizes of axes fit letters as tall as those of Roboto. */
+  *height = zxv_is_array(box) ? chart_min(u_at_number(box, 1), size * 1.17) : 0;
+}
+
+/* fontSize is font-size. */
+static zx_value css_name(zx_value name) {
+  zx_value result = zxv_string("");
+  for (size_t i = 0; i < u_length(name); i++) {
+    unsigned code = u_code(name, i);
+    if (code >= 'A' && code <= 'Z') {
+      result = u_suffix(result, "-");
+      code += 'a' - 'A';
+    }
+    result = zxv_concat(result, zxv_char(code));
+  }
+  return result;
+}
+
+static zx_value text_style(XText style) {
+  zx_value css = u_pixels("font-size:", style.size, "px;"), keys;
+  if (style.weight) {
+    css = zxv_concat(css, u_pixels("font-weight:", style.weight, ";"));
+  }
+  if (!u_is_object(style.style)) {
+    return css;
+  }
+  keys = zxv_keys(style.style);
+  for (size_t i = 0; i < u_length(keys); i++) {
+    zx_value key = u_at(keys, i), value = zxv_get(style.style, key);
+    if (u_is(key, "angle") || u_is(key, "textAnchor") ||
+        u_is(key, "dominantBaseline") || u_is(key, "fontSize") || x_missing(value)) {
+      continue;
+    }
+    css =
+        zxv_concat(u_suffix(zxv_concat(css, css_name(key)), ":"), zxv_to_string(value));
+    if (zxv_is_number(value) && !u_is(key, "fontWeight") && !u_is(key, "opacity")) {
+      css = u_suffix(css, "px");
+    }
+    css = u_suffix(css, ";");
+  }
+  return css;
+}
+
+/* The settings of the caller over those of the chart. */
+static XText own_text(XText style, zx_value own) {
+  style.style = own;
+  style.size = x_number(own, "fontSize", style.size);
+  style.weight = x_number(own, "fontWeight", style.weight);
+  style.angle = x_number(own, "angle", style.angle);
+  return style;
+}
+
+static zx_value anchor_of(XText style) {
+  return x_or(chart_get(style.style, "textAnchor"), zxv_string(style.anchor));
+}
+
+static zx_value baseline_of(XText style) {
+  return x_or(chart_get(style.style, "dominantBaseline"), zxv_string(style.baseline));
+}
+
+static zx_value text_line(XText style, zx_value line, double x, double y, double dy) {
+  zx_value props = zxv_object();
+  if (style.angle) {
+    ChartText turn = {zxv_undefined(), 0};
+    chart_append(&turn, "rotate(");
+    chart_append_number(&turn, style.angle);
+    chart_append(&turn, ", ");
+    chart_append_point(&turn, x, ", ", y);
+    chart_append(&turn, ")");
+    u_set(props, "transform", chart_finish(&turn));
+  }
+  u_number(props, "x", x);
+  u_number(props, "y", y + dy);
+  u_set(props, "text-anchor", anchor_of(style));
+  u_set(props, "dominant-baseline", baseline_of(style));
+  if (style.class_name) {
+    u_set(props, "className", zxv_string(style.class_name));
+  }
+  u_set(props, "style", text_style(style));
+  return u_element(zxv_string("text"), props, zxv_list(line));
+}
+
+zx_value x_text(XText style, zx_value text, double x, double y) {
+  zx_value lines = zxv_split(text, zxv_string("\n"));
+  const size_t count = u_length(lines);
+  if (count == 1) {
+    return text_line(style, text, x, y, 0);
+  }
+  double width, height, down = 0;
+  x_text_size(text, style.size, style.weight ? style.weight : 400, &width, &height);
+  zx_value baseline = baseline_of(style);
+  if (u_is(baseline, "central")) {
+    down = -(double)(count - 1) / 2 * height;
+  } else if (!u_is(baseline, "hanging") && !u_is(baseline, "text-before-edge")) {
+    down = -(double)(count - 1) * height;
+  }
+  zx_value nodes = zxv_array();
+  for (size_t i = 0; i < count; i++) {
+    u_push(nodes, text_line(style, u_at(lines, i), x, y, down + (double)i * height));
+  }
+  return u_element(zxv_string("g"), zxv_object(), nodes);
+}
+
+/* Axes. */
+
+static zx_value axis_configs(zx_value props, const char *name) {
+  zx_value given = chart_get(props, name);
+  return chart_count(given) ? given : zxv_list(zxv_object());
+}
+
+static int axis_position(zx_value config, int upright, size_t index) {
+  zx_value position = chart_get(config, "position");
+  if (x_missing(position)) {
+    return index ? X_NONE : X_START;
+  }
+  return u_is(position, "none")                      ? X_NONE
+         : u_is(position, upright ? "right" : "top") ? X_END
+                                                     : X_START;
+}
+
+static zx_value numbers_until(size_t length) {
+  zx_value numbers = zxv_array();
+  for (size_t i = 0; i < length; i++) {
+    u_push(numbers, zxv_number(i));
+  }
+  return numbers;
+}
+
+/* AXES, with the space that they take from each side. */
+static XAxis *read_axes(XFrame *frame, int upright, int categories, size_t length,
+                        size_t *count) {
+  const char *name = upright ? "yAxis" : "xAxis";
+  zx_value configs = axis_configs(frame->props, name);
+  const int given = chart_count(chart_get(frame->props, name)) > 0;
+  zx_value dataset = chart_get(frame->props, "dataset");
+  *count = chart_count(configs);
+  XAxis *axes = chart_allocate(*count, sizeof *axes);
+  double taken[] = {0, 0, 0};
+  for (size_t i = 0; i < *count; i++) {
+    XAxis *axis = &axes[i];
+    axis->config = u_at(configs, i);
+    axis->id = x_or(chart_get(axis->config, "id"),
+                    u_number_suffix(zxv_string(upright ? "defaultized-y-axis-"
+                                                       : "defaultized-x-axis-"),
+                                    (double)i, ""));
+    axis->upright = upright;
+    zx_value type = chart_get(axis->config, "scaleType");
+    axis->band = u_is_undefined(type) ? categories : u_is(type, "band");
+    axis->data = given ? x_dataset(dataset, axis->config) : numbers_until(length);
+    if (axis->band && !zxv_is_array(axis->data)) {
+      chart_error(upright ? "MUI X Charts: The y-axis should have a data property"
+                          : "MUI X Charts: The x-axis should have a data property");
+    }
+    axis->position = axis_position(axis->config, upright, i);
+    axis->backwards = zxv_truth(chart_get(axis->config, "reverse"));
+    const double usual =
+        (upright ? 45 : 25) + (zxv_truth(chart_get(axis->config, "label")) ? 20 : 0);
+    axis->size = x_number(axis->config, upright ? "width" : "height", usual);
+    axis->offset = taken[axis->position];
+    if (axis->position != X_NONE) {
+      taken[axis->position] += axis->size;
+    }
+    axis->low = CHART_INFINITY;
+    axis->high = -CHART_INFINITY;
+  }
+  if (upright) {
+    frame->left += taken[X_START];
+    frame->right -= taken[X_END];
+  } else {
+    frame->bottom -= taken[X_START];
+    frame->top += taken[X_END];
+  }
+  return axes;
+}
+
+static double margin(zx_value props, const char *side) {
+  zx_value given = chart_get(props, "margin");
+  return zxv_is_number(given) ? zxv_as_number(given) : x_number(given, side, 20);
+}
+
+/* Reads the sizes and axes of a chart. Fails while its size isn't known. SELF holds
+ * the props, the id and the size that the window gave the chart. */
+int x_open(XFrame *frame, zx_value self, int categories_upright, size_t length) {
+  memset(frame, 0, sizeof *frame);
+  frame->props = u_at(self, 0);
+  frame->id = u_at(self, 1);
+  zx_value box = u_at(self, 2);
+  if (!u_is_object(box)) {
+    return 0;
+  }
+  frame->width = x_number(frame->props, "width", floor(u_num(box, "width")));
+  frame->height = x_number(frame->props, "height", floor(u_num(box, "height")));
+  if (!(frame->width > 0 && frame->height > 0)) {
+    return 0;
+  }
+  frame->left = margin(frame->props, "left");
+  frame->top = margin(frame->props, "top");
+  frame->right = frame->width - margin(frame->props, "right");
+  frame->bottom = frame->height - margin(frame->props, "bottom");
+  frame->x = read_axes(frame, 0, !categories_upright, length, &frame->x_count);
+  frame->y = read_axes(frame, 1, categories_upright, length, &frame->y_count);
+  frame->right = chart_max(frame->right, frame->left);
+  frame->bottom = chart_max(frame->bottom, frame->top);
+  return 1;
+}
+
+void x_close(XFrame *frame) {
+  free(frame->x);
+  free(frame->y);
+}
+
+size_t x_find_axis(XFrame *frame, int upright, zx_value id) {
+  XAxis *axes = upright ? frame->y : frame->x;
+  const size_t count = upright ? frame->y_count : frame->x_count;
+  if (x_missing(id)) {
+    return 0;
+  }
+  for (size_t i = 0; i < count; i++) {
+    if (zxv_equal(axes[i].id, id)) {
+      return i;
+    }
+  }
+  chart_error(upright ? "MUI X Charts: a series names a y-axis that is missing"
+                      : "MUI X Charts: a series names an x-axis that is missing");
+  return 0;
+}
+
+void x_extend(XAxis *axis, double low, double high) {
+  if (u_is_finite(low) && low < axis->low) {
+    axis->low = low;
+  }
+  if (u_is_finite(high) && high > axis->high) {
+    axis->high = high;
+  }
+}
+
+/* The numbers that a value axis shows: those of its series, wider up to round ones,
+ * unless its own min and max say otherwise. */
+static void value_domain(XAxis *axis, double size) {
+  const double none = 0.0 / 0.0;
+  const double min = x_number(axis->config, "min", none);
+  const double max = x_number(axis->config, "max", none);
+  double low = axis->low, high = axis->high;
+  if (max == max && max < axis->low) {
+    low = max;
+  }
+  if (min == min && min > axis->high) {
+    high = min;
+  }
+  low = min == min ? min : low;
+  high = max == max ? max : high;
+  const double span = fabs(high - low);
+  const double least = x_number(axis->config, "tickMinStep", none);
+  const double most = x_number(axis->config, "tickMaxStep", none);
+  const double wanted = x_number(axis->config, "tickNumber", floor(fabs(size) / 50));
+  axis->ticks = chart_min(least == least ? floor(span / least) : 999,
+                          chart_max(most == most ? ceil(span / most) : 2, wanted));
+  if (!u_is(chart_get(axis->config, "domainLimit"), "strict") && u_is_finite(low) &&
+      u_is_finite(high)) {
+    x_nice(&low, &high, axis->ticks);
+  }
+  axis->low = min == min ? min : low;
+  axis->high = max == max ? max : high;
+}
+
+static void scale_axes(XFrame *frame, XAxis *axes, size_t count) {
+  for (size_t i = 0; i < count; i++) {
+    XAxis *axis = &axes[i];
+    double from = axis->upright ? frame->bottom : frame->left;
+    double to = axis->upright ? frame->top : frame->right;
+    if (axis->backwards) {
+      const double other = from;
+      from = to;
+      to = other;
+    }
+    if (axis->band) {
+      axis->ticks = floor(fabs(to - from) / 50);
+      axis->scale =
+          x_band(axis->data, from, to, x_number(axis->config, "categoryGapRatio", 0.2));
+    } else {
+      value_domain(axis, to - from);
+      axis->scale = x_linear(axis->low, axis->high, from, to);
+    }
+  }
+}
+
+void x_scales(XFrame *frame) {
+  scale_axes(frame, frame->x, frame->x_count);
+  scale_axes(frame, frame->y, frame->y_count);
+}
+
+/* Ticks. */
+
+typedef struct XTick {
+  double at, label_at; /* The label is LABEL_AT away from the tick. */
+  zx_value value, text;
+} XTick;
+
+static zx_value written(XAxis *axis, zx_value value, zx_value usual,
+                        const char *location) {
+  zx_value formatter = chart_get(axis->config, "valueFormatter");
+  if (!u_is_function(formatter)) {
+    return usual;
+  }
+  zx_value text =
+      zxv_call2(formatter, value,
+                zxv_record("location", zxv_string(location), "tickNumber",
+                           zxv_number(axis->ticks), "defaultTickLabel", usual));
+  return zxv_to_string(x_or(text, usual));
+}
+
+zx_value x_category(XAxis *axis, zx_value value) {
+  return written(axis, value, zxv_to_string(value), "tooltip");
+}
+
+/* A little outside still counts, for numbers that are not exact. */
+static int inside(XFrame *frame, int upright, double at) {
+  return upright ? at >= frame->top - 1 && at <= frame->bottom
+                 : at >= frame->left - 1 && at <= frame->right;
+}
+
+static double within_band(zx_value placement) {
+  return u_is(placement, "end") ? 1 : u_is(placement, "middle") ? 0.5 : 0;
+}
+
+static XTick *band_ticks(XFrame *frame, XAxis *axis, int with_grid, size_t *count) {
+  XScale scale = axis->scale;
+  zx_value chosen = chart_get(axis->config, "tickInterval"), values = scale.values;
+  zx_value placement =
+      with_grid ? zxv_undefined() : chart_get(axis->config, "tickPlacement");
+  zx_value labels =
+      with_grid ? zxv_undefined() : chart_get(axis->config, "tickLabelPlacement");
+  if (zxv_is_array(chosen)) {
+    values = chosen;
+  } else {
+    if (u_is_function(chosen)) {
+      values = zxv_array();
+      for (size_t i = 0; i < u_length(scale.values); i++) {
+        zx_value value = u_at(scale.values, i);
+        if (zxv_truth(zxv_call2(chosen, value, zxv_number(i)))) {
+          u_push(values, value);
+        }
+      }
+    }
+    const double spacing = x_number(axis->config, "tickSpacing", 0);
+    const double every =
+        spacing > 0
+            ? ceil((double)u_length(values) / (fabs(scale.to - scale.from) / spacing))
+            : 1;
+    if (every > 1) {
+      zx_value some = zxv_array();
+      for (size_t i = 0; i < u_length(values); i += (size_t)every) {
+        u_push(some, u_at(values, i));
+      }
+      values = some;
+    }
+  }
+  const size_t length = u_length(values);
+  XTick *ticks = chart_allocate(length + 1, sizeof *ticks);
+  const double part = within_band(placement);
+  const double label_part = x_missing(labels) ? 0.5 : within_band(labels);
+  const int ends = x_missing(placement) || u_is(placement, "extremities");
+  size_t used = 0;
+  int last = 0;
+  for (size_t i = 0; i < length; i++) {
+    zx_value value = u_at(values, i);
+    const double start =
+        x_band_place(scale, value) - (scale.step - scale.bandwidth) / 2;
+    if (start != start) {
+      continue;
+    }
+    XTick *tick = &ticks[used++];
+    tick->value = value;
+    tick->text = written(axis, value, zxv_to_string(value), "tick");
+    tick->at = start + part * scale.step;
+    tick->label_at = u_is(labels, "tick") ? 0 : scale.step * (label_part - part);
+    last = i + 1 == length;
+  }
+  /* The end of the last category. */
+  if (ends && last && length == u_length(scale.values) &&
+      inside(frame, axis->upright, scale.to)) {
+    XTick *tick = &ticks[used++];
+    tick->value = tick->text = zxv_undefined();
+    tick->at = scale.to;
+  }
+  *count = used;
+  return ticks;
+}
+
+static XTick *ticks_of(XFrame *frame, XAxis *axis, int with_grid, size_t *count) {
+  *count = 0;
+  if (axis->band) {
+    return band_ticks(frame, axis, with_grid, count);
+  }
+  if (!u_is_finite(axis->low) || !u_is_finite(axis->high)) {
+    return chart_allocate(1, sizeof(XTick));
+  }
+  zx_value chosen = chart_get(axis->config, "tickInterval");
+  XTicks usual = x_ticks(axis->low, axis->high, axis->ticks);
+  const size_t length = zxv_is_array(chosen) ? u_length(chosen) : usual.count;
+  XTick *ticks = chart_allocate(length, sizeof *ticks);
+  for (size_t i = 0; i < length; i++) {
+    const double value =
+        zxv_is_array(chosen) ? u_at_number(chosen, i) : x_tick(usual, i);
+    const double at = x_place(axis->scale, value);
+    if (!inside(frame, axis->upright, at)) {
+      continue;
+    }
+    XTick *tick = &ticks[(*count)++];
+    tick->at = at;
+    tick->value = zxv_number(value);
+    tick->text =
+        with_grid
+            ? zxv_undefined()
+            : written(axis, tick->value,
+                      x_tick_text(value, axis->low, axis->high, axis->ticks), "tick");
+  }
+  return ticks;
+}
+
+/* Text that must fit. */
+
+typedef struct XRoom {
+  int upright;
+  double width, height; /* Of the turned text. */
+  double above, below;  /* From where it is anchored, on an upright axis. */
+  double up;            /* The part of the height above that anchor. */
+  XText style;
+} XRoom;
+
+static int fits(XRoom room, zx_value text) {
+  double width, height;
+  x_text_size(text, room.style.size, room.style.weight ? room.style.weight : 400,
+              &width, &height);
+  const double turn = room.style.angle * M_PI / 180;
+  const double across = fabs(cos(turn)), along = fabs(sin(turn));
+  if (width * across + height * along > room.width) {
+    return 0;
+  }
+  if (!room.upright) {
+    return width * along + height * across <= room.height;
+  }
+  const double tall = width * along + height * across;
+  return tall * room.up <= room.above && tall * (1 - room.up) <= room.below;
+}
+
+/* As much of a text as fits, with an ellipsis, looked for by halves. */
+static zx_value shortened(zx_value text, XRoom room) {
+  if (fits(room, text)) {
+    return text;
+  }
+  const size_t length = u_length(text);
+  double by = 0.5, part = 0.5;
+  size_t now = length, before;
+  zx_value best = zxv_undefined();
+  do {
+    before = now;
+    now = (size_t)floor((double)length * by);
+    if (!now) {
+      break;
+    }
+    size_t cut = now;
+    if (u_code(text, cut - 1) >= 0xd800 && u_code(text, cut - 1) <= 0xdbff) {
+      cut--; /* Not through a character of two units. */
+    }
+    zx_value some =
+        zxv_method0(zxv_method2(text, "slice", zxv_number(0), zxv_number(cut)), "trim");
+    part /= 2;
+    if (fits(room, u_suffix(some, "\xe2\x80\xa6"))) {
+      best = some;
+      by += part;
+    } else {
+      by -= part;
+    }
+  } while (now > before ? now - before != 1 : before - now != 1);
+  return u_is_undefined(best) || !u_length(best) ? zxv_string("")
+                                                 : u_suffix(best, "\xe2\x80\xa6");
+}
+
+/* How far apart two labels of that size and angle have to be. */
+static double least_distance(double width, double height, double angle) {
+  double turn = fmod(fabs(angle), 180);
+  turn = chart_min(turn, fabs(turn - 180));
+  if (turn < 5) {
+    return width;
+  }
+  if (turn > 85) {
+    return height;
+  }
+  turn = turn * M_PI / 180;
+  return turn < atan2(height, width) ? width / cos(turn) : height / sin(turn);
+}
+
+static zx_value crisp_line(const char *class_name, double x1, double y1, double x2,
+                           double y2) {
+  ChartProperty props[] = {{"x1", zxv_number(x1)},
+                           {"y1", zxv_number(y1)},
+                           {"x2", zxv_number(x2)},
+                           {"y2", zxv_number(y2)},
+                           {"stroke", zxv_string("currentColor")},
+                           {"shape-rendering", zxv_string("crispEdges")},
+                           {"className", zxv_string(class_name)}};
+  return chart_element("line", props, CHART_COUNT(props), NULL, 0);
+}
+
+static zx_value group(const char *class_name, double x, double y, int moved,
+                      zx_value children) {
+  zx_value props = zxv_record("className", zxv_string(class_name));
+  if (moved) {
+    ChartText place = {zxv_undefined(), 0};
+    chart_append(&place, "translate(");
+    chart_append_point(&place, x, ", ", y);
+    chart_append(&place, ")");
+    u_set(props, "transform", chart_finish(&place));
+  }
+  return u_element(zxv_string("g"), props, children);
+}
+
+/* Which side of its anchor turned text is on. */
+static const char *anchor_for(double angle) {
+  angle = fmod(fmod(angle, 360) + 360, 360);
+  return angle <= 30 || angle >= 330 || (angle >= 150 && angle <= 210) ? "middle"
+         : angle <= 180                                                ? "end"
+                                                                       : "start";
+}
+
+static const char *baseline_for(double angle) {
+  angle = fmod(fmod(angle, 360) + 360, 360);
+  return angle <= 30 || angle >= 330    ? "hanging"
+         : angle >= 150 && angle <= 210 ? "auto"
+                                        : "central";
+}
+
+typedef struct XAxisLook {
+  XText labels;
+  int no_ticks;
+  double tick, title; /* The length of a tick and the height of the title. */
+  double label_room;
+} XAxisLook;
+
+static XText title_style(XAxis *axis) {
+  XText style = {14, 400, 0, "middle", "text-after-edge", NULL, zxv_undefined()};
+  if (axis->upright) {
+    style.angle = axis->position == X_END ? 90 : -90;
+    style.baseline = "text-before-edge";
+  } else if (axis->position == X_END) {
+    style.baseline = "text-before-edge";
+  }
+  return own_text(style, chart_get(axis->config, "labelStyle"));
+}
+
+static XAxisLook axis_look(XAxis *axis) {
+  XAxisLook look = {0};
+  zx_value own = chart_get(axis->config, "tickLabelStyle");
+  const double side = axis->upright ? (axis->position == X_END ? -90 : 90)
+                                    : (axis->position == X_END ? 180 : 0);
+  const double angle = side - x_number(own, "angle", 0);
+  look.labels = own_text((XText){12, 400, 0, anchor_for(angle), baseline_for(angle),
+                                 "MuiChartsAxis-tickLabel", zxv_undefined()},
+                         own);
+  look.no_ticks = zxv_truth(chart_get(axis->config, "disableTicks"));
+  look.tick = look.no_ticks ? 4 : x_number(axis->config, "tickSize", 6);
+  zx_value title = chart_get(axis->config, "label");
+  if (zxv_truth(title)) {
+    XText style = title_style(axis);
+    double width;
+    x_text_size(title, style.size, style.weight, &width, &look.title);
+    look.title += axis->upright ? 2 : 4;
+  }
+  look.label_room =
+      chart_max(0, axis->size - look.title - look.tick - (axis->upright ? 2 : 3));
+  return look;
+}
+
+/* The labels below or above a level axis. One that would touch the last is left out. */
+static void level_labels(XFrame *frame, XAxis *axis, XAxisLook look, XTick *ticks,
+                         size_t count, zx_value *texts) {
+  zx_value chosen = chart_get(axis->config, "tickLabelInterval");
+  const double gap = x_number(axis->config, "tickLabelMinGap", 4);
+  const double way = axis->backwards ? -1 : 1;
+  const double weight = look.labels.weight;
+  zx_value anchor = anchor_of(look.labels);
+  const double turn = fmod(fmod(look.labels.angle, 360) + 360, 360);
+  double before = u_is(anchor, "start") ? CHART_INFINITY : u_is(anchor, "end") ? 1 : 2;
+  double after = u_is(anchor, "start") ? 1 : u_is(anchor, "end") ? CHART_INFINITY : 2;
+  if (turn > 90 && turn < 270) {
+    const double other = before;
+    before = after;
+    after = other;
+  }
+  double limit = 0;
+  int shown = 0;
+  for (size_t i = 0; i < count; i++) {
+    XTick tick = ticks[i];
+    const double at = tick.at + tick.label_at;
+    if (u_is_undefined(tick.text) || !u_length(tick.text)) {
+      continue;
+    }
+    if (u_is_function(chosen)) {
+      if (!zxv_truth(zxv_call2(chosen, tick.value, zxv_number(i)))) {
+        continue;
+      }
+    } else {
+      if (!inside(frame, 0, at)) {
+        continue;
+      }
+      double width = 0, height = 0;
+      zx_value lines = zxv_split(tick.text, zxv_string("\n"));
+      for (size_t line = 0; line < u_length(lines); line++) {
+        double one, tall;
+        x_text_size(u_at(lines, line), look.labels.size, weight, &one, &tall);
+        width = chart_max(width, one);
+        height += tall;
+      }
+      const double half = least_distance(width, height, look.labels.angle) / 2;
+      if (shown && way * (at - way * half) < way * limit + gap) {
+        continue;
+      }
+      limit = at + way * half;
+      shown = 1;
+    }
+    XRoom room = {0};
+    room.width = chart_min(at * before, (frame->width - at) * after);
+    room.height = look.label_room;
+    room.style = look.labels;
+    texts[i] = shortened(tick.text, room);
+  }
+}
+
+static void upright_labels(XFrame *frame, XAxis *axis, XAxisLook look, XTick *ticks,
+                           size_t count, zx_value *texts) {
+  zx_value chosen = chart_get(axis->config, "tickLabelInterval");
+  zx_value baseline = baseline_of(look.labels);
+  for (size_t i = 0; i < count; i++) {
+    XTick tick = ticks[i];
+    if (u_is_undefined(tick.text) || !u_length(tick.text) ||
+        (u_is_function(chosen) &&
+         !zxv_truth(zxv_call2(chosen, tick.value, zxv_number(i))))) {
+      continue;
+    }
+    XRoom room = {0};
+    room.upright = 1;
+    room.width = look.label_room;
+    room.above = tick.at + tick.label_at;
+    room.below = frame->height - room.above;
+    room.up = u_is(baseline, "central") ? 0.5 : u_is(baseline, "hanging") ? 0 : 1;
+    room.style = look.labels;
+    texts[i] = shortened(tick.text, room);
+  }
+}
+
+static zx_value draw_axis(XFrame *frame, XAxis *axis) {
+  const int upright = axis->upright;
+  /* Away from the plot. */
+  const double way = upright == (axis->position == X_END) ? 1 : -1;
+  XAxisLook look = axis_look(axis);
+  zx_value nodes = zxv_array();
+  if (!zxv_truth(chart_get(axis->config, "disableLine"))) {
+    zx_value line =
+        upright ? crisp_line("MuiChartsAxis-line", 0, frame->top, 0, frame->bottom)
+                : crisp_line("MuiChartsAxis-line", frame->left, 0, frame->right, 0);
+    if (upright) {
+      u_attr(line, "stroke-linecap", zxv_string("square"));
+    }
+    u_push(nodes, line);
+  }
+  size_t count;
+  XTick *ticks = ticks_of(frame, axis, 0, &count);
+  zx_value *texts = chart_allocate(count, sizeof *texts);
+  for (size_t i = 0; i < count; i++) {
+    texts[i] = zxv_undefined();
+  }
+  if (upright) {
+    upright_labels(frame, axis, look, ticks, count, texts);
+  } else {
+    level_labels(frame, axis, look, ticks, count, texts);
+  }
+  for (size_t i = 0; i < count; i++) {
+    XTick tick = ticks[i];
+    zx_value parts = zxv_array();
+    const int shown = inside(frame, upright, tick.at);
+    if (upright && !shown) {
+      continue;
+    }
+    if (!look.no_ticks && shown) {
+      u_push(parts, upright
+                        ? crisp_line("MuiChartsAxis-tick", 0, 0, way * look.tick, 0)
+                        : crisp_line("MuiChartsAxis-tick", 0, 0, 0, way * look.tick));
+    }
+    if (!u_is_undefined(texts[i])) {
+      const double away = way * (look.tick + (upright ? 2 : 3));
+      u_push(parts, x_text(look.labels, texts[i], upright ? away : tick.label_at,
+                           upright ? tick.label_at : away));
+    }
+    u_push(nodes, group("MuiChartsAxis-tickContainer", upright ? 0 : tick.at,
+                        upright ? tick.at : 0, 1, parts));
+  }
+  free(texts);
+  free(ticks);
+  zx_value title = chart_get(axis->config, "label");
+  if (zxv_truth(title)) {
+    zx_value text = upright
+                        ? x_text(title_style(axis), title, way * axis->size,
+                                 (frame->top + frame->bottom) / 2)
+                        : x_text(title_style(axis), title,
+                                 (frame->left + frame->right) / 2, way * axis->size);
+    u_push(nodes, group("MuiChartsAxis-label", 0, 0, 0, zxv_list(text)));
+  }
+  zx_value node;
+  if (upright) {
+    const int right = axis->position == X_END;
+    node = group(right ? "MuiChartsAxis-root MuiChartsAxis-directionY "
+                         "MuiChartsAxis-right MuiChartsYAxis-root"
+                       : "MuiChartsAxis-root MuiChartsAxis-directionY "
+                         "MuiChartsAxis-left MuiChartsYAxis-root",
+                 right ? frame->right + axis->offset : frame->left - axis->offset, 0, 1,
+                 nodes);
+  } else {
+    const int top = axis->position == X_END;
+    node = group(top ? "MuiChartsAxis-root MuiChartsAxis-directionX "
+                       "MuiChartsAxis-top MuiChartsXAxis-root"
+                     : "MuiChartsAxis-root MuiChartsAxis-directionX "
+                       "MuiChartsAxis-bottom MuiChartsXAxis-root",
+                 0, top ? frame->top - axis->offset : frame->bottom + axis->offset, 1,
+                 nodes);
+  }
+  u_attr(node, "data-axis-id", axis->id);
+  return node;
+}
+
+zx_value x_axes(XFrame *frame) {
+  zx_value nodes = zxv_array();
+  for (size_t i = 0; i < frame->x_count; i++) {
+    if (frame->x[i].position != X_NONE) {
+      u_push(nodes, draw_axis(frame, &frame->x[i]));
+    }
+  }
+  for (size_t i = 0; i < frame->y_count; i++) {
+    if (frame->y[i].position != X_NONE) {
+      u_push(nodes, draw_axis(frame, &frame->y[i]));
+    }
+  }
+  return nodes;
+}
+
+static void grid_lines(XFrame *frame, XAxis *axis, zx_value nodes) {
+  size_t count;
+  XTick *ticks = ticks_of(frame, axis, 1, &count);
+  for (size_t i = 0; i < count; i++) {
+    const double at = ticks[i].at;
+    if (!inside(frame, axis->upright, at)) {
+      continue;
+    }
+    u_push(nodes, axis->upright
+                      ? crisp_line("MuiChartsGrid-line MuiChartsGrid-horizontalLine",
+                                   frame->left, at, frame->right, at)
+                      : crisp_line("MuiChartsGrid-line MuiChartsGrid-verticalLine", at,
+                                   frame->top, at, frame->bottom));
+  }
+  free(ticks);
+}
+
+zx_value x_grid(XFrame *frame) {
+  zx_value wanted = chart_get(frame->props, "grid"), nodes = zxv_array();
+  if (zxv_truth(chart_get(wanted, "vertical"))) {
+    grid_lines(frame, &frame->x[0], nodes);
+  }
+  if (zxv_truth(chart_get(wanted, "horizontal"))) {
+    grid_lines(frame, &frame->y[0], nodes);
+  }
+  return group("MuiChartsGrid-root", 0, 0, 0, nodes);
+}
+
+/* What stands in a chart without values. */
+zx_value x_overlay(XFrame *frame, int empty) {
+  const int loading = zxv_truth(chart_get(frame->props, "loading"));
+  if (!loading && !empty) {
+    return zxv_undefined();
+  }
+  XText style = {14, 400, 0, "middle", "middle", "MuiChartsOverlay", zxv_undefined()};
+  return x_text(style,
+                zxv_string(loading ? "Loading data\xe2\x80\xa6" : "No data to display"),
+                (frame->left + frame->right) / 2, (frame->top + frame->bottom) / 2);
+}
+
+zx_value x_series_id(zx_value series, size_t index) {
+  return x_or(chart_get(series, "id"),
+              u_number_suffix(zxv_string("auto-generated-id-"), (double)index, ""));
+}
+
+/* The color of a series. The usual ones have a class too, which holds the variant for
+ * dark themes. */
+zx_value x_color(zx_value props, zx_value series, size_t index, zx_value *class_name) {
+  static const char *const usual[] = {"#4254FB", "#FFB422", "#FA4F58", "#0DBEFF",
+                                      "#22BF75", "#FA83B4", "#FF7511"};
+  zx_value own = chart_get(series, "color"), colors = chart_get(props, "colors");
+  *class_name = zxv_string("");
+  if (!x_missing(own)) {
+    return own;
+  }
+  if (chart_count(colors)) {
+    return u_at(colors, index % chart_count(colors));
+  }
+  *class_name =
+      u_number_suffix(zxv_string(" MuiCharts-color"), (double)(index % 7), "");
+  return zxv_string(usual[index % 7]);
+}
+
+zx_value x_label(zx_value series, const char *place) {
+  zx_value label = chart_get(series, "label");
+  return u_is_function(label) ? zxv_call1(label, zxv_string(place)) : label;
+}
+
+static zx_value legend_item(zx_value props, zx_value series, size_t index,
+                            zx_value label) {
+  zx_value class_name, color = x_color(props, series, index, &class_name);
+  zx_value rect = zxv_record(
+      "className", zxv_concat(zxv_string("MuiChartsLabelMark-fill"), class_name),
+      "width", zxv_number(13), "height", zxv_number(13));
+  u_set(rect, "fill", color);
+  zx_value drawing =
+      u_node("svg", "", u_element(zxv_string("rect"), rect, zxv_array()));
+  u_attr(drawing, "viewBox", zxv_string("0 0 13 13"));
+  zx_value mark = u_node("div",
+                         "MuiChartsLabelMark-root MuiChartsLabelMark-square "
+                         "MuiChartsLegend-mark",
+                         drawing);
+  u_attr(mark, "aria-hidden", zxv_string("true"));
+  zx_value text = u_node("span", "MuiChartsLabel-root MuiChartsLegend-label", label);
+  zx_value item = u_node("li", "MuiChartsLegend-item",
+                         u_node("div", "MuiChartsLegend-series", zxv_list(mark, text)));
+  u_attr(item, "data-series", x_series_id(series, index));
+  return item;
+}
+
+static zx_value legend(zx_value props) {
+  zx_value series = chart_get(props, "series"), items = zxv_array();
+  for (size_t i = 0; i < chart_count(series); i++) {
+    zx_value label = x_label(u_at(series, i), "legend");
+    if (!x_missing(label)) {
+      u_push(items, legend_item(props, u_at(series, i), i, label));
+    }
+  }
+  return u_length(items)
+             ? u_node("ul", "MuiChartsLegend-root MuiChartsLegend-horizontal", items)
+             : zxv_undefined();
+}
+
+static zx_value pixels_or_all(zx_value props, const char *name) {
+  zx_value size = chart_get(props, name);
+  return zxv_is_number(size) ? u_pixels("", u_value_number(size), "px")
+                             : zxv_string("100%");
+}
+
+/* The chart around what DRAW returns. */
+static zx_value sized(zx_value self, zx_value args) {
+  zx_value place = u_at(args, 0), known = u_at(self, 0);
+  if (u_is_object(known) && u_num(known, "width") == u_num(place, "width") &&
+      u_num(known, "height") == u_num(place, "height")) {
+    return zxv_boolean(0);
+  }
+  zxv_call1(u_at(self, 1), place);
+  return zxv_boolean(1);
+}
+
+zx_value x_chart(zx_value props, zx_value hooks, zx_value description, XDraw draw,
+                 const char *root) {
+  zx_value own_id = zxv_call0(u_get(hooks, "id"));
+  zx_value id = x_or(chart_get(props, "id"), own_id);
+  zx_value size = zxv_call1(u_get(hooks, "state"), zxv_null());
+  zx_value style = zxv_concat(zxv_string("width:"), pixels_or_all(props, "width"));
+  style = zxv_concat(u_suffix(style, ";height:"), pixels_or_all(props, "height"));
+  zx_value surface = u_node("div", "MuiChartsLayerContainer-root MuiChartsSurface-root",
+                            draw(zxv_list(props, id, u_at(size, 0)), zxv_undefined()));
+  u_attr(surface, "onLayout", zxv_bind(sized, size));
+  u_attr(surface, "id", id);
+  u_attr(surface, "style", style);
+  u_attr(surface, "role", zxv_string("img"));
+  u_attr(surface, "aria-label", x_or(chart_get(props, "title"), description));
+  zx_value children = zxv_array(), about = chart_get(props, "desc");
+  if (!zxv_truth(chart_get(props, "hideLegend"))) {
+    zx_value names = legend(props);
+    if (!u_is_undefined(names)) {
+      u_push(children, names);
+    }
+  }
+  if (zxv_truth(about)) {
+    zx_value text = u_node("span", "MuiCharts-description", about);
+    zx_value about_id = chart_id(id, "-desc");
+    u_attr(text, "id", about_id);
+    u_attr(surface, "aria-describedby", about_id);
+    u_push(children, text);
+  }
+  u_push(children, surface);
+  zx_value own = chart_get(props, "className");
+  zx_value class_name = zxv_string(root);
+  if (!x_missing(own)) {
+    class_name = zxv_concat(u_suffix(class_name, " "), own);
+  }
+  zx_value wrapper = zxv_record("className", class_name);
+  if (!zxv_is_number(chart_get(props, "height"))) {
+    u_set(wrapper, "style", zxv_string("height:100%"));
+  }
+  return u_element(zxv_string("div"), wrapper, children);
+}

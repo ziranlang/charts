@@ -1,0 +1,80 @@
+.MuiChartsWrapper-root {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+}
+.MuiChartsLayerContainer-root {
+  position: relative;
+  display: flex;
+  flex-grow: 1;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+}
+.MuiChartsLegend-root {
+  display: flex;
+  flex-flow: row wrap;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 16px;
+  margin: 8px;
+  padding: 0;
+  list-style: none;
+  color: var(--mui-text, #17212b);
+  font-size: 12px;
+  line-height: 1;
+}
+.MuiChartsLegend-item,
+.MuiChartsLegend-series {
+  display: inline-flex;
+}
+.MuiChartsLegend-series {
+  align-items: center;
+  gap: 8px;
+}
+.MuiChartsLabelMark-square {
+  width: 13px;
+  height: 13px;
+  border-radius: 2px;
+  overflow: hidden;
+}
+.MuiChartsLabelMark-square svg {
+  display: block;
+  width: 13px;
+  height: 13px;
+}
+.MuiCharts-description {
+  display: none;
+}
+.MuiChartsGrid-line {
+  color: var(--mui-divider, #c4cdd5);
+}
+.MuiChartsAxis-line,
+.MuiChartsAxis-tick {
+  color: var(--mui-text, #17212b);
+}
+.MuiChartsLayerContainer-root text {
+  fill: var(--mui-text, #17212b);
+}
+.mui-dark .MuiCharts-color0 {
+  fill: #495afb;
+}
+.mui-dark .MuiCharts-color1 {
+  fill: #ffc758;
+}
+.mui-dark .MuiCharts-color2 {
+  fill: #f35865;
+}
+.mui-dark .MuiCharts-color3 {
+  fill: #30c8ff;
+}
+.mui-dark .MuiCharts-color4 {
+  fill: #44ce8d;
+}
+.mui-dark .MuiCharts-color5 {
+  fill: #f286b3;
+}
+.mui-dark .MuiCharts-color6 {
+  fill: #ff8c39;
+}

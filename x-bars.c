@@ -1,0 +1,503 @@
+#include "x-stack.h"
+
+#include <math.h>
+#include <stdlib.h>
+
+/* BarChart of MUI X Charts. */
+
+typedef struct XBar {
+  XSeries *series;
+  size_t index;
+  double x, y, width, height;
+  double value, start, end;
+  double foot_x, foot_y; /* Where bars start from. */
+  int way;               /* 1 to the top or right, -1 to the other side. */
+} XBar;
+
+/* The number that bars start from. LOW and HIGH are the ends of their axis. */
+static double baseline(zx_value given, int stacked, double low, double high) {
+  if (u_is(given, "min")) {
+    return stacked ? chart_max(low, 0) : low;
+  }
+  if (u_is(given, "max")) {
+    return stacked ? chart_min(high, 0) : high;
+  }
+  return zxv_is_number(given) ? zxv_as_number(given) : 0;
+}
+
+/* Where a bar starts and ends. Fails for one that the baseline hides. */
+static int extent(XSeries *series, zx_value given, size_t index, double low,
+                  double high, double *from, double *to) {
+  double value;
+  const int there = x_value(series, index, &value);
+  const double under = fmin(series->start[index], series->end[index]);
+  const double over = fmax(series->start[index], series->end[index]);
+  const int stacked = !x_missing(series->stack);
+  if (!stacked) {
+    const double start = there && value < 0 ? over : under;
+    const double end = start == under ? over : under;
+    if (start != 0) {
+      *from = start;
+      *to = end;
+      return 1;
+    }
+    *from = baseline(given, 0, low, high);
+    *to = there ? end : *from;
+    return 1;
+  }
+  const int up = there ? value >= 0 : under >= 0;
+  const double start = up ? under : over, end = up ? over : under;
+  const double cut = baseline(given, 1, low, high);
+  const int finite = u_is_finite(cut);
+  const int cuts_up = finite ? cut > 0 : cut < 0;
+  *from = start;
+  *to = end;
+  if (cut == 0) {
+    return 1;
+  }
+  if (up != cuts_up || !finite) {
+    if (start == 0 && (finite || up == cuts_up)) {
+      *from = cut;
+      *to = end == 0 ? cut : end;
+    }
+    return 1;
+  }
+  if (start == end) {
+    *from = *to = up ? fmax(start, cut) : fmin(start, cut);
+    return 1;
+  }
+  if (up ? end <= cut : end >= cut) {
+    return 0;
+  }
+  *from = up ? fmax(start, cut) : fmin(start, cut);
+  return 1;
+}
+
+static void measure(XStacks *stacks, XFrame *frame, int level) {
+  for (size_t i = 0; i < stacks->count; i++) {
+    XSeries *series = &stacks->series[i];
+    series->x = x_find_axis(frame, 0, chart_get(series->config, "xAxisId"));
+    series->y = x_find_axis(frame, 1, chart_get(series->config, "yAxisId"));
+    XAxis *values = level ? &frame->x[series->x] : &frame->y[series->y];
+    XAxis *names = level ? &frame->y[series->y] : &frame->x[series->x];
+    if (!names->band) {
+      chart_error("MUI X Charts: bars need a category axis of scaleType \"band\"");
+    }
+    if (values->band) {
+      chart_error("MUI X Charts: bars need a value axis with numbers");
+    }
+    zx_value given = chart_get(series->config, "baseline");
+    int long_one = 0;
+    for (size_t j = 0; j < series->count; j++) {
+      double from, to;
+      /* Infinite ends leave a baseline at the end of the axis out. */
+      if (extent(series, given, j, -CHART_INFINITY, CHART_INFINITY, &from, &to)) {
+        x_extend(values, fmin(from, to), fmax(from, to));
+        long_one |= from != to;
+      }
+    }
+    if (series->count && !long_one) {
+      x_extend(values, 0, 0);
+    }
+  }
+}
+
+/* Where the bar of a value is. */
+static int place(XFrame *frame, XStacks *stacks, XSeries *series, size_t index,
+                 int level, XBar *bar) {
+  XAxis *names = level ? &frame->y[series->y] : &frame->x[series->x];
+  XAxis *values = level ? &frame->x[series->x] : &frame->y[series->y];
+  double value;
+  if (index >= chart_count(names->data) || !x_value(series, index, &value)) {
+    return 0;
+  }
+  zx_value given = chart_get(series->config, "baseline");
+  if (!extent(series, given, index, values->low, values->high, &bar->start,
+              &bar->end)) {
+    return 0;
+  }
+  const double from = x_place(values->scale, bar->start);
+  const double to = x_place(values->scale, bar->end);
+  const double band = x_band_place(names->scale, u_at(names->data, index));
+  if (!u_is_finite(from) || !u_is_finite(to) || band != band) {
+    return 0;
+  }
+  const double low = floor(fmin(from, to) + 0.5), high = floor(fmax(from, to) + 0.5);
+  const double least = x_number(series->config, "minBarSize", 0);
+  const double size = bar->start == bar->end ? 0 : fmax(least, high - low);
+  const double direction = bar->end != bar->start ? bar->end - bar->start : value;
+  /* A bar with a least size grows from its foot. */
+  int from_high = level ? direction < 0 : direction > 0;
+  if (values->backwards) {
+    from_high = !from_high;
+  }
+  const double at = from_high ? high - size : low;
+  const int even = names->scale.bandwidth == names->scale.step;
+  const double gap = even ? 0 : x_number(names->config, "barGapRatio", 0.1);
+  const double count = (double)stacks->groups;
+  const double thick = names->scale.bandwidth / (count + (count - 1) * gap);
+  const double side = band + (double)series->group * thick * (1 + gap);
+  const double foot =
+      floor(x_place(values->scale, baseline(given, !x_missing(series->stack),
+                                            values->low, values->high)) +
+            0.5);
+  bar->series = series;
+  bar->index = index;
+  bar->value = value;
+  bar->x = level ? at : side;
+  bar->y = level ? side : at;
+  bar->width = level ? size : thick;
+  bar->height = level ? thick : size;
+  bar->foot_x = foot;
+  bar->foot_y = foot;
+  bar->way = direction > 0 ? 1 : direction < 0 ? -1 : 0;
+  if (values->backwards) {
+    bar->way = -bar->way;
+  }
+  return 1;
+}
+
+/* Round ends. */
+
+typedef struct XPoint {
+  double x, y;
+} XPoint;
+
+enum { ARC = 8, OUTLINE = 4 * (ARC + 1) + 8 };
+
+/* The outline of a box, with a radius for each corner from the top left on. */
+static size_t rounded_box(const double box[4], const double radius[4], XPoint *points) {
+  const double x[] = {box[0], box[2], box[2], box[0]};
+  const double y[] = {box[1], box[1], box[3], box[3]};
+  size_t count = 0;
+  for (int corner = 0; corner < 4; corner++) {
+    const double r = radius[corner];
+    if (r <= 0) {
+      points[count++] = (XPoint){x[corner], y[corner]};
+      continue;
+    }
+    const double cx = x[corner] + (corner == 0 || corner == 3 ? r : -r);
+    const double cy = y[corner] + (corner < 2 ? r : -r);
+    for (int step = 0; step <= ARC; step++) {
+      const double turn = M_PI * (1 + corner * 0.5 + step * 0.5 / ARC);
+      points[count++] = (XPoint){cx + r * cos(turn), cy + r * sin(turn)};
+    }
+  }
+  return count;
+}
+
+/* Keeps the part of an outline on one side of a level or upright line. */
+static size_t cut(XPoint *points, size_t count, int upright, double at, int above) {
+  XPoint kept[OUTLINE + 4];
+  size_t used = 0;
+  for (size_t i = 0; i < count; i++) {
+    const XPoint a = points[i], b = points[(i + 1) % count];
+    const double from = (upright ? a.x : a.y) - at, to = (upright ? b.x : b.y) - at;
+    const int inside = above ? from >= 0 : from <= 0;
+    if (inside && used < OUTLINE + 4) {
+      kept[used++] = a;
+    }
+    if (((from < 0 && to > 0) || (from > 0 && to < 0)) && used < OUTLINE + 4) {
+      const double part = from / (from - to);
+      kept[used++] = (XPoint){a.x + (b.x - a.x) * part, a.y + (b.y - a.y) * part};
+    }
+  }
+  used = used > OUTLINE ? OUTLINE : used;
+  for (size_t i = 0; i < used; i++) {
+    points[i] = kept[i];
+  }
+  return used;
+}
+
+/* The part of a bar inside the round outline of its stack, which BARS holds. */
+static zx_value round_bar(XBar bar, const XBar *bars, size_t count, int level,
+                          double radius) {
+  double box[] = {bar.x, bar.y, bar.x + bar.width, bar.y + bar.height};
+  int ways = 0;
+  for (size_t i = 0; i < count; i++) {
+    const XBar other = bars[i];
+    if (other.index != bar.index || other.series->group != bar.series->group) {
+      continue;
+    }
+    box[0] = fmin(box[0], other.x);
+    box[1] = fmin(box[1], other.y);
+    box[2] = fmax(box[2], other.x + other.width);
+    box[3] = fmax(box[3], other.y + other.height);
+    ways |= other.way > 0 ? 1 : other.way < 0 ? 2 : 0;
+  }
+  double r = fmin(radius, (level ? box[3] - box[1] : box[2] - box[0]) / 2);
+  if (ways == 3) {
+    r = fmin(r, (level ? box[2] - box[0] : box[3] - box[1]) / 2);
+  }
+  /* Only outer ends are round. */
+  const double up = ways & 1 ? r : 0, down = ways & 2 ? r : 0;
+  const double upright[] = {up, up, down, down}, along[] = {down, up, up, down};
+  /* A stack that is shorter than its round end shows the end of a longer one. */
+  if (ways == 1 && !level) {
+    box[3] = fmax(box[3], box[1] + r);
+  } else if (ways == 2 && !level) {
+    box[1] = fmin(box[1], box[3] - r);
+  } else if (ways == 1) {
+    box[0] = fmin(box[0], box[2] - r);
+  } else if (ways == 2) {
+    box[2] = fmax(box[2], box[0] + r);
+  }
+  XPoint points[OUTLINE + 4];
+  size_t used = rounded_box(box, level ? along : upright, points);
+  used = cut(points, used, 1, bar.x, 1);
+  used = cut(points, used, 1, bar.x + bar.width, 0);
+  used = cut(points, used, 0, bar.y, 1);
+  used = cut(points, used, 0, bar.y + bar.height, 0);
+  ChartText path = {zxv_undefined(), 0};
+  for (size_t i = 0; i < used; i++) {
+    chart_append(&path, i ? "L" : "M");
+    chart_append_point(&path, points[i].x, ",", points[i].y);
+  }
+  chart_append(&path, used ? "Z" : "");
+  return chart_finish(&path);
+}
+
+static zx_value clicked(zx_value self, zx_value args) {
+  return zxv_call2(u_at(self, 0), u_at(args, 0), u_at(self, 1));
+}
+
+/* A bar, cut at the edges of the plot. */
+static zx_value draw_bar(XFrame *frame, XBar bar, const XBar *bars, size_t count,
+                         int level, zx_value color, zx_value color_class) {
+  const double radius = x_number(frame->props, "borderRadius", 0);
+  zx_value props = zxv_object();
+  const double left = fmax(bar.x, frame->left), top = fmax(bar.y, frame->top);
+  const double right = fmin(bar.x + bar.width, frame->right);
+  const double bottom = fmin(bar.y + bar.height, frame->bottom);
+  const int whole = left == bar.x && top == bar.y;
+  const char *tag = "rect";
+  if (radius > 0 && bar.width > 0 && bar.height > 0) {
+    bar.width = fmax(0, right - left);
+    bar.height = fmax(0, bottom - top);
+    bar.x = left;
+    bar.y = top;
+    u_set(props, "d", round_bar(bar, bars, count, level, radius));
+    tag = "path";
+  } else {
+    /* Nothing is cut from most bars, whose numbers stay as they were counted. */
+    u_number(props, "x", left);
+    u_number(props, "y", top);
+    u_number(props, "width",
+             whole && right == bar.x + bar.width ? bar.width : fmax(0, right - left));
+    u_number(props, "height",
+             whole && bottom == bar.y + bar.height ? bar.height
+                                                   : fmax(0, bottom - top));
+  }
+  u_set(props, "stroke", zxv_string("none"));
+  u_set(props, "fill", color);
+  u_set(props, "className", zxv_concat(zxv_string("MuiBarChart-element"), color_class));
+  zx_value click = chart_get(frame->props, "onItemClick");
+  if (u_is_function(click)) {
+    zx_value item = zxv_record("type", zxv_string("bar"), "seriesId", bar.series->id,
+                               "dataIndex", zxv_number(bar.index));
+    u_set(props, "onClick", zxv_bind(clicked, zxv_list(click, item)));
+    u_set(props, "cursor", zxv_string("pointer"));
+  }
+  return u_element(zxv_string(tag), props, zxv_array());
+}
+
+static zx_value bar_text(XBar bar, zx_value label) {
+  if (u_is_function(label)) {
+    zx_value item = zxv_record("seriesId", bar.series->id, "dataIndex",
+                               zxv_number(bar.index), "value", zxv_number(bar.value));
+    zx_value size =
+        zxv_record("height", zxv_number(bar.height), "width", zxv_number(bar.width));
+    return zxv_call2(label, item, zxv_record("bar", size));
+  }
+  if (bar.value == 0 && (bar.width == 0 || bar.height == 0)) {
+    return zxv_undefined();
+  }
+  return zxv_to_string(zxv_number(bar.value));
+}
+
+static zx_value draw_label(XBar bar, int level) {
+  enum { AWAY = 4 };
+
+  zx_value text = bar_text(bar, chart_get(bar.series->config, "barLabel"));
+  if (!zxv_truth(text)) {
+    return zxv_undefined();
+  }
+  XText style = {14, 400, 0, "middle", "central", "MuiBarChart-label", zxv_undefined()};
+  double x = bar.x + bar.width / 2, y = bar.y + bar.height / 2;
+  if (u_is(chart_get(bar.series->config, "barLabelPlacement"), "outside")) {
+    if (level) {
+      const int left = bar.x < bar.foot_x;
+      x = left ? bar.x - AWAY : bar.x + bar.width + AWAY;
+      style.anchor = left ? "end" : "start";
+    } else {
+      const int above = bar.y < bar.foot_y;
+      y = above ? bar.y - AWAY : bar.y + bar.height + AWAY;
+      style.baseline = above ? "auto" : "hanging";
+    }
+  }
+  return x_text(style, zxv_to_string(text), x, y);
+}
+
+static zx_value series_group(XSeries *series, const char *class_name, zx_value nodes) {
+  zx_value group = u_node("g", class_name, nodes);
+  u_attr(group, "data-series", series->id);
+  return group;
+}
+
+/* The series one after the other, by stacks. */
+static XSeries *next_series(XStacks *stacks, size_t *group, size_t *index) {
+  while (*group < stacks->groups) {
+    while (*index < stacks->count) {
+      XSeries *series = &stacks->series[(*index)++];
+      if (series->group == *group) {
+        return series;
+      }
+    }
+    (*group)++;
+    *index = 0;
+  }
+  return NULL;
+}
+
+static int is_level(zx_value props) {
+  zx_value layout = chart_get(props, "layout"), series = chart_get(props, "series");
+  if (!x_missing(layout)) {
+    return u_is(layout, "horizontal");
+  }
+  for (size_t i = 0; i < chart_count(series); i++) {
+    if (u_is(chart_get(u_at(series, i), "layout"), "horizontal")) {
+      return 1;
+    }
+  }
+  return 0;
+}
+
+static zx_value draw_bars(XFrame *frame, XStacks *stacks, int level) {
+  XBar *bars = chart_allocate(stacks->count * stacks->length, sizeof *bars);
+  size_t count = 0;
+  for (size_t i = 0; i < stacks->count; i++) {
+    for (size_t j = 0; j < stacks->series[i].count; j++) {
+      count += (size_t)place(frame, stacks, &stacks->series[i], j, level, &bars[count]);
+    }
+  }
+  zx_value groups = zxv_array(), labels = zxv_array();
+  size_t group = 0, at = 0;
+  XSeries *series;
+  while ((series = next_series(stacks, &group, &at))) {
+    zx_value nodes = zxv_array(), texts = zxv_array(), color_class;
+    zx_value color = x_color(frame->props, series->config, series->index, &color_class);
+    const int labelled = zxv_truth(chart_get(series->config, "barLabel"));
+    for (size_t i = 0; i < count; i++) {
+      if (bars[i].series != series) {
+        continue;
+      }
+      u_push(nodes, draw_bar(frame, bars[i], bars, count, level, color, color_class));
+      zx_value text = labelled ? draw_label(bars[i], level) : zxv_undefined();
+      if (!u_is_undefined(text)) {
+        u_push(texts, text);
+      }
+    }
+    u_push(groups, series_group(series, "MuiBarChart-series", nodes));
+    if (labelled) {
+      u_push(labels, series_group(series, "MuiBarChart-seriesLabels", texts));
+    }
+  }
+  free(bars);
+  for (size_t i = 0; i < u_length(labels); i++) {
+    u_push(groups, u_at(labels, i));
+  }
+  return u_node("g", "MuiBarChart-root", groups);
+}
+
+static zx_value draw(zx_value self, zx_value args) {
+  (void)args;
+  zx_value props = u_at(self, 0);
+  const int level = is_level(props);
+  XStacks stacks = x_stacks(props, "diverging");
+  XFrame frame;
+  if (!x_open(&frame, self, level, stacks.length)) {
+    x_stacks_free(&stacks);
+    return zxv_array();
+  }
+  measure(&stacks, &frame, level);
+  x_scales(&frame);
+  int empty = 1;
+  for (size_t i = 0; i < stacks.count; i++) {
+    empty &= !stacks.series[i].count;
+  }
+  zx_value nodes = zxv_list(x_grid(&frame), draw_bars(&frame, &stacks, level));
+  zx_value overlay = x_overlay(&frame, empty), axes = x_axes(&frame);
+  if (!u_is_undefined(overlay)) {
+    u_push(nodes, overlay);
+  }
+  for (size_t i = 0; i < u_length(axes); i++) {
+    u_push(nodes, u_at(axes, i));
+  }
+  ChartText box = {zxv_undefined(), 0};
+  chart_append(&box, "0 0 ");
+  chart_append_point(&box, frame.width, " ", frame.height);
+  zx_value svg = u_node("svg", "MuiChartsSvgLayer-root", nodes);
+  u_attr(svg, "viewBox", chart_finish(&box));
+  u_number(u_get(svg, "props"), "width", frame.width);
+  u_number(u_get(svg, "props"), "height", frame.height);
+  u_attr(svg, "aria-hidden", zxv_string("true"));
+  x_close(&frame);
+  x_stacks_free(&stacks);
+  return zxv_list(svg);
+}
+
+/* What a screen reader says: the values with their categories, series by series. */
+static zx_value describe(zx_value props) {
+  zx_value all = chart_get(props, "series"), dataset = chart_get(props, "dataset");
+  zx_value configs = chart_get(props, is_level(props) ? "yAxis" : "xAxis");
+  XAxis names = {0};
+  names.config = chart_at(configs, 0);
+  names.data = x_dataset(dataset, names.config);
+  ChartText text = {zxv_undefined(), 0};
+  for (size_t i = 0; i < chart_count(all); i++) {
+    zx_value series = u_at(all, i), data = x_dataset(dataset, series);
+    zx_value label = x_label(series, "tooltip");
+    zx_value formatter = chart_get(series, "valueFormatter");
+    if (!x_missing(label)) {
+      chart_append(&text, text.length ? ". " : "");
+      chart_append_value(&text, chart_display_text(label));
+      chart_append(&text, ": ");
+    } else if (text.length) {
+      chart_append(&text, ". ");
+    }
+    for (size_t j = 0; j < chart_count(data); j++) {
+      zx_value value = u_at(data, j), name = chart_at(names.data, j);
+      chart_append(&text, j ? "; " : "");
+      if (!u_is_undefined(name)) {
+        chart_append_value(&text, chart_display_text(x_category(&names, name)));
+        chart_append(&text, ", ");
+      }
+      zx_value written =
+          u_is_null(value) ? zxv_string("No value")
+          : u_is_function(formatter)
+              ? zxv_call2(formatter, value, zxv_record("dataIndex", zxv_number(j)))
+              : value;
+      chart_append_value(&text, chart_display_text(written));
+    }
+  }
+  return chart_finish(&text);
+}
+
+static zx_value bar_chart(zx_value hooks, zx_value args) {
+  zx_value props = u_at(args, 0);
+  return x_chart(props, hooks, describe(props), draw,
+                 "MuiChartsWrapper-root MuiBarChart-wrapper");
+}
+
+/* One component for every chart, so that each keeps its own id. */
+static zx_value bar_chart_component;
+
+zx_value x_bar_chart(zx_value props) {
+  if (!zxv_truth(bar_chart_component)) {
+    zx_value hooks = zxv_record("id", zxv_import("ziran/react", "useId"), "state",
+                                zxv_import("ziran/react", "useState"));
+    bar_chart_component =
+        zxv_call1(zxv_import("ziran/react", "component"), zxv_bind(bar_chart, hooks));
+  }
+  return zxv_call1(bar_chart_component, props);
+}

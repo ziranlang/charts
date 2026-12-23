@@ -1,0 +1,61 @@
+#ifndef ZIRAN_CHARTS_X_FRAME_H
+#define ZIRAN_CHARTS_X_FRAME_H
+
+#include "view.h"
+#include "x-scale.h"
+
+/* What the charts of MUI X share: sizes, axes with their ticks and titles, the grid,
+ * the legend and the surface. */
+
+enum { X_NONE, X_START, X_END }; /* Bottom or left, and top or right. */
+
+typedef struct XAxis {
+  zx_value config, id, data;
+  int upright, band, position, backwards;
+  double size, offset;
+  double low, high, ticks; /* Numbers of a value axis, and how many ticks fit. */
+  XScale scale;
+} XAxis;
+
+typedef struct XFrame {
+  zx_value props, id;
+  double width, height;
+  double left, top, right, bottom; /* The edges of the plot. */
+  XAxis *x, *y;
+  size_t x_count, y_count;
+} XFrame;
+
+/* Text that a chart draws itself. */
+typedef struct XText {
+  double size, weight, angle;
+  const char *anchor, *baseline, *class_name;
+  zx_value style; /* The style of the caller, over all of this. */
+} XText;
+
+typedef zx_value (*XDraw)(zx_value self, zx_value args);
+
+zx_value x_or(zx_value value, zx_value otherwise);
+int x_missing(zx_value value);
+double x_number(zx_value props, const char *name, double otherwise);
+zx_value x_dataset(zx_value dataset, zx_value config);
+void x_text_size(zx_value text, double size, double weight, double *width,
+                 double *height);
+zx_value x_text(XText style, zx_value text, double x, double y);
+
+int x_open(XFrame *frame, zx_value self, int categories_upright, size_t length);
+size_t x_find_axis(XFrame *frame, int upright, zx_value id);
+void x_extend(XAxis *axis, double low, double high);
+void x_scales(XFrame *frame);
+void x_close(XFrame *frame);
+
+zx_value x_grid(XFrame *frame);
+zx_value x_axes(XFrame *frame);
+zx_value x_overlay(XFrame *frame, int empty);
+zx_value x_series_id(zx_value series, size_t index);
+zx_value x_color(zx_value props, zx_value series, size_t index, zx_value *class_name);
+zx_value x_label(zx_value series, const char *place);
+zx_value x_category(XAxis *axis, zx_value value);
+zx_value x_chart(zx_value props, zx_value hooks, zx_value description, XDraw draw,
+                 const char *root);
+
+#endif
