@@ -21,7 +21,7 @@ typedef struct XTicks {
 } XTicks;
 
 XScale x_linear(double low, double high, double from, double to);
-XScale x_band(zx_value values, double from, double to, double gap);
+XScale x_band(zx_value values, double from, double to, double gap, int backwards);
 double x_place(XScale scale, double value);
 double x_band_place(XScale scale, zx_value value);
 void x_nice(double *low, double *high, double count);

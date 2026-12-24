@@ -63,5 +63,5 @@ when the view unmounts to detach the input and resize listeners and the SVG.
 
 ## MUI X Charts
 
-`ziran/charts/x-charts` is unfinished: only `BarChart`, with known differences from
-`@mui/x-charts` 9.20.0. Don't use it in an app yet.
+`ziran/charts/x-charts` has `BarChart`, matching `@mui/x-charts` 9.20.0. Lines,
+areas, pie, scatter and radar are still to come.

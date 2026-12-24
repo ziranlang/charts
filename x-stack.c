@@ -77,7 +77,9 @@ static void inside_out(size_t *order, size_t count, const double *sums) {
   free(bottoms);
 }
 
-/* The order of the COUNT members of a stack, from its foot up. */
+/* The order of the COUNT members of a stack, from its foot up. The original orders
+ * its first stack by d3, then stacks the drawn one by the index that the first stack
+ * reported for every series, which is the inverse of its order. */
 static void stack_order(XSeries **members, size_t count, zx_value kind, size_t *order) {
   double *keys = chart_allocate(count, sizeof *keys);
   const int by_peak = u_is(kind, "appearance") || u_is(kind, "insideOut");
@@ -96,6 +98,15 @@ static void stack_order(XSeries **members, size_t count, zx_value kind, size_t *
   } else if (u_is(kind, "descending") || u_is(kind, "reverse")) {
     turn(order, count);
   }
+  /* The position of every member in that order, which the original stacks by. */
+  size_t *at = chart_allocate(count, sizeof *at);
+  for (size_t i = 0; i < count; i++) {
+    at[order[i]] = i;
+  }
+  for (size_t i = 0; i < count; i++) {
+    order[i] = at[i];
+  }
+  free(at);
   free(keys);
 }
 
@@ -189,6 +200,7 @@ XStacks x_stacks(zx_value props, const char *usual_offset) {
   for (size_t group = 0; group < stacks.groups; group++) {
     size_t count = 0;
     zx_value kind = zxv_string(usual_offset), order_kind = zxv_string("none");
+    zx_value base = zxv_undefined();
     for (size_t i = 0; i < stacks.count; i++) {
       XSeries *series = &stacks.series[i];
       if (series->group != group) {
@@ -197,11 +209,17 @@ XStacks x_stacks(zx_value props, const char *usual_offset) {
       members[count++] = series;
       kind = x_or(chart_get(series->config, "stackOffset"), kind);
       order_kind = x_or(chart_get(series->config, "stackOrder"), order_kind);
+      base = x_or(chart_get(series->config, "baseline"), base);
       series->start = chart_allocate(stacks.length, sizeof *series->start);
       series->end = chart_allocate(stacks.length, sizeof *series->end);
       for (size_t j = 0; j < stacks.length; j++) {
         x_value(series, j, &series->end[j]);
       }
+    }
+    /* One baseline for the whole stack, which only starting from zero can have. */
+    const int whole = x_missing(members[0]->stack) || u_is(kind, "diverging");
+    for (size_t i = 0; i < count; i++) {
+      members[i]->baseline = whole ? base : zxv_undefined();
     }
     if (!x_missing(members[0]->stack)) {
       stack_order(members, count, order_kind, order);

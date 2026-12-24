@@ -74,7 +74,7 @@ static zx_value category_key(zx_value value) {
   return zxv_concat(zxv_string(zxv_is_string(value) ? "s" : "v"), zxv_to_string(value));
 }
 
-XScale x_band(zx_value values, double from, double to, double gap) {
+XScale x_band(zx_value values, double from, double to, double gap, int backwards) {
   XScale scale = {0};
   scale.band = 1;
   scale.from = from;
@@ -90,7 +90,8 @@ XScale x_band(zx_value values, double from, double to, double gap) {
   }
   const double count = (double)u_length(scale.values);
   const double low = chart_min(from, to), size = fabs(to - from);
-  scale.backwards = to < from;
+  /* A level category axis names its first one at the far end, like the original. */
+  scale.backwards = backwards;
   if (size / chart_max(1, count) * gap < 0.1) {
     gap = 0;
   }
@@ -167,9 +168,11 @@ double x_tick(XTicks ticks, size_t index) {
 }
 
 /* The number with the decimals that steps of this size need and a comma between
- * thousands. */
+ * thousands. A domain of one number is written with six decimals, like the original
+ * writes the one tick of a scale without width. Halves are rounded away from zero on
+ * the number line, towards greater, as d3 does. */
 zx_value x_tick_text(double value, double low, double high, double count) {
-  int decimals = 0;
+  int decimals = 6;
   if (low != high) {
     double step =
         tick_step(chart_min(low, high), chart_max(low, high), count, NULL, NULL);
@@ -181,7 +184,8 @@ zx_value x_tick_text(double value, double low, double high, double count) {
   if (decimals > 20) {
     decimals = 20;
   }
-  snprintf(digits, sizeof digits, "%.*f", decimals, fabs(value));
+  double whole_value = floor(value * pow(10, decimals) + 0.5) / pow(10, decimals);
+  snprintf(digits, sizeof digits, "%.*f", decimals, fabs(whole_value));
   const size_t length = strlen(digits);
   size_t whole = 0, at = 0;
   int zero = 1;

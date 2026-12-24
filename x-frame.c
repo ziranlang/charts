@@ -310,16 +310,18 @@ static void scale_axes(XFrame *frame, XAxis *axes, size_t count) {
     XAxis *axis = &axes[i];
     double from = axis->upright ? frame->bottom : frame->left;
     double to = axis->upright ? frame->top : frame->right;
-    if (axis->backwards) {
-      const double other = from;
-      from = to;
-      to = other;
-    }
     if (axis->band) {
+      /* A category axis keeps its own ends and reverses its categories instead. */
       axis->ticks = floor(fabs(to - from) / 50);
       axis->scale =
-          x_band(axis->data, from, to, x_number(axis->config, "categoryGapRatio", 0.2));
+          x_band(axis->data, from, to, x_number(axis->config, "categoryGapRatio", 0.2),
+                 axis->backwards);
     } else {
+      if (axis->backwards) {
+        const double other = from;
+        from = to;
+        to = other;
+      }
       value_domain(axis, to - from);
       axis->scale = x_linear(axis->low, axis->high, from, to);
     }
@@ -402,6 +404,10 @@ static XTick *band_ticks(XFrame *frame, XAxis *axis, int with_grid, size_t *coun
   const double part = within_band(placement);
   const double label_part = x_missing(labels) ? 0.5 : within_band(labels);
   const int ends = x_missing(placement) || u_is(placement, "extremities");
+  /* The far end of the axis in the direction of the categories, which the last
+   * category's trailing gap reaches: the end of the range itself. */
+  const double far = scale.backwards ? chart_min(scale.from, scale.to)
+                                     : chart_max(scale.from, scale.to);
   size_t used = 0;
   int last = 0;
   for (size_t i = 0; i < length; i++) {
@@ -420,10 +426,10 @@ static XTick *band_ticks(XFrame *frame, XAxis *axis, int with_grid, size_t *coun
   }
   /* The end of the last category. */
   if (ends && last && length == u_length(scale.values) &&
-      inside(frame, axis->upright, scale.to)) {
+      inside(frame, axis->upright, far)) {
     XTick *tick = &ticks[used++];
     tick->value = tick->text = zxv_undefined();
-    tick->at = scale.to;
+    tick->at = far;
   }
   *count = used;
   return ticks;
@@ -474,6 +480,8 @@ static int fits(XRoom room, zx_value text) {
   double width, height;
   x_text_size(text, room.style.size, room.style.weight ? room.style.weight : 400,
               &width, &height);
+  /* The theme of the original spaces its letters by a thirtieth of the size. */
+  width += (u_length(text) ? u_length(text) - 1 : 0) * room.style.size * 0.03333;
   const double turn = room.style.angle * M_PI / 180;
   const double across = fabs(cos(turn)), along = fabs(sin(turn));
   if (width * across + height * along > room.width) {

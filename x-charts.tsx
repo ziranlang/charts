@@ -38,7 +38,8 @@ interface CommonAxis<V> {
   id?: AxisId;
   data?: readonly V[];
   dataKey?: string;
-  valueGetter?: (item: Row) => V;
+  /** The rows of the dataset, which the original leaves untyped. */
+  valueGetter?: (item: any) => V;
   valueFormatter?: (value: V, context: AxisValueFormatterContext) => string;
   label?: string;
   labelStyle?: ChartsTextStyle;
@@ -109,7 +110,8 @@ export interface BarSeries {
   id?: SeriesId;
   data?: readonly (number | null)[];
   dataKey?: string;
-  valueGetter?: (item: Row) => number | null;
+  /** The rows of the dataset, which the original leaves untyped. */
+  valueGetter?: (item: any) => number | null;
   valueFormatter?: (
     value: number | null,
     context: { dataIndex: number }

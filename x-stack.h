@@ -6,6 +6,7 @@
 /* A series and where each of its values starts and ends in its stack. */
 typedef struct XSeries {
   zx_value config, id, data, stack;
+  zx_value baseline; /* The baseline of the whole stack, which the first one that has one gives. */
   size_t index, count, group, x, y;
   double *start, *end;
 } XSeries;

@@ -86,14 +86,25 @@ static void measure(XStacks *stacks, XFrame *frame, int level) {
     if (values->band) {
       chart_error("MUI X Charts: bars need a value axis with numbers");
     }
-    zx_value given = chart_get(series->config, "baseline");
+    zx_value given = series->baseline;
     int long_one = 0;
     for (size_t j = 0; j < series->count; j++) {
       double from, to;
-      /* Infinite ends leave a baseline at the end of the axis out. */
+      /* A baseline at an end of the axis, which `min` and `max` give while the domain
+       * is still unknown, leaves its own end out and takes its value alone. */
       if (extent(series, given, j, -CHART_INFINITY, CHART_INFINITY, &from, &to)) {
-        x_extend(values, fmin(from, to), fmax(from, to));
-        long_one |= from != to;
+        if (u_is_finite(from) && u_is_finite(to)) {
+          x_extend(values, fmin(from, to), fmax(from, to));
+          long_one |= from != to;
+        } else {
+          if (u_is_finite(from)) {
+            x_extend(values, from, from);
+          }
+          if (u_is_finite(to)) {
+            x_extend(values, to, to);
+          }
+          long_one = 1;
+        }
       }
     }
     if (series->count && !long_one) {
@@ -111,7 +122,7 @@ static int place(XFrame *frame, XStacks *stacks, XSeries *series, size_t index,
   if (index >= chart_count(names->data) || !x_value(series, index, &value)) {
     return 0;
   }
-  zx_value given = chart_get(series->config, "baseline");
+  zx_value given = series->baseline;
   if (!extent(series, given, index, values->low, values->high, &bar->start,
               &bar->end)) {
     return 0;
