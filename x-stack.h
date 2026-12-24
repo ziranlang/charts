@@ -18,8 +18,24 @@ typedef struct XStacks {
   size_t count, groups, length; /* LENGTH is that of the longest series. */
 } XStacks;
 
-XStacks x_stacks(zx_value props, const char *usual_offset);
+int x_is_line(zx_value config);
+XStacks x_stacks_of(zx_value props, const char *usual_offset, int lines);
 void x_stacks_free(XStacks *stacks);
 int x_value(XSeries *series, size_t index, double *value);
+
+/* The bars of a chart, which the composed charts draw beside their lines. */
+int x_is_bar(zx_value config);
+int x_layout(zx_value props);
+void x_measure_bars(XStacks *stacks, XFrame *frame, int level);
+void x_measure_lines(XStacks *stacks, XFrame *frame);
+zx_value x_draw_bars(XFrame *frame, XStacks *stacks, int level);
+zx_value x_bar_plot(zx_value props);
+zx_value x_line_plot(zx_value props);
+zx_value x_area_plot(zx_value props);
+zx_value x_mark_plot(zx_value props);
+zx_value x_charts_axis_x(zx_value props);
+zx_value x_charts_axis_y(zx_value props);
+zx_value x_charts_grid(zx_value props);
+zx_value x_charts_container(zx_value props);
 
 #endif

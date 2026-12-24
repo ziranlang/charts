@@ -168,9 +168,10 @@ static zx_value numbers_until(size_t length) {
   return numbers;
 }
 
-/* AXES, with the space that they take from each side. */
-static XAxis *read_axes(XFrame *frame, int upright, int categories, size_t length,
-                        size_t *count) {
+/* AXES, with the space that they take from each side. POINTS makes the level axis
+ * of the lines, whose usual scale is one of points. */
+static XAxis *read_axes(XFrame *frame, int upright, int categories, int points,
+                        size_t length, size_t *count) {
   const char *name = upright ? "yAxis" : "xAxis";
   zx_value configs = axis_configs(frame->props, name);
   const int given = chart_count(chart_get(frame->props, name)) > 0;
@@ -181,13 +182,25 @@ static XAxis *read_axes(XFrame *frame, int upright, int categories, size_t lengt
   for (size_t i = 0; i < *count; i++) {
     XAxis *axis = &axes[i];
     axis->config = u_at(configs, i);
-    axis->id = x_or(chart_get(axis->config, "id"),
-                    u_number_suffix(zxv_string(upright ? "defaultized-y-axis-"
-                                                       : "defaultized-x-axis-"),
-                                    (double)i, ""));
+    /* An axis the chart holds without any has the name the original gives it. */
+    axis->id =
+        x_or(chart_get(axis->config, "id"),
+             !given ? zxv_string(upright ? "DEFAULT_Y_AXIS_KEY" : "DEFAULT_X_AXIS_KEY")
+                    : u_number_suffix(zxv_string(upright ? "defaultized-y-axis-"
+                                                         : "defaultized-x-axis-"),
+                                      (double)i, ""));
     axis->upright = upright;
     zx_value type = chart_get(axis->config, "scaleType");
-    axis->band = u_is_undefined(type) ? categories : u_is(type, "band");
+    if (u_is_undefined(type)) {
+      /* A level axis that the chart names keeps its numbers unless the bars
+       * hold it, and the bars always hold their categories in bands. The
+       * axis that a chart of lines holds without any is one of points. */
+      axis->band = categories && !points;
+      axis->point = !given && !categories && points;
+    } else {
+      axis->band = u_is(type, "band");
+      axis->point = u_is(type, "point");
+    }
     axis->data = given ? x_dataset(dataset, axis->config) : numbers_until(length);
     if (axis->band && !zxv_is_array(axis->data)) {
       chart_error(upright ? "MUI X Charts: The y-axis should have a data property"
@@ -221,8 +234,10 @@ static double margin(zx_value props, const char *side) {
 }
 
 /* Reads the sizes and axes of a chart. Fails while its size isn't known. SELF holds
- * the props, the id and the size that the window gave the chart. */
-int x_open(XFrame *frame, zx_value self, int categories_upright, size_t length) {
+ * the props, the id and the size that the window gave the chart. POINTS makes the
+ * level axis of the lines, whose usual scale is one of points. */
+static int open_frame(XFrame *frame, zx_value self, int categories_upright, int points,
+                      size_t length) {
   memset(frame, 0, sizeof *frame);
   frame->props = u_at(self, 0);
   frame->id = u_at(self, 1);
@@ -239,11 +254,20 @@ int x_open(XFrame *frame, zx_value self, int categories_upright, size_t length) 
   frame->top = margin(frame->props, "top");
   frame->right = frame->width - margin(frame->props, "right");
   frame->bottom = frame->height - margin(frame->props, "bottom");
-  frame->x = read_axes(frame, 0, !categories_upright, length, &frame->x_count);
-  frame->y = read_axes(frame, 1, categories_upright, length, &frame->y_count);
+  frame->x = read_axes(frame, 0, !categories_upright && !points, points, length,
+                       &frame->x_count);
+  frame->y = read_axes(frame, 1, categories_upright, 0, length, &frame->y_count);
   frame->right = chart_max(frame->right, frame->left);
   frame->bottom = chart_max(frame->bottom, frame->top);
   return 1;
+}
+
+int x_open(XFrame *frame, zx_value self, int categories_upright, size_t length) {
+  return open_frame(frame, self, categories_upright, 0, length);
+}
+
+int x_open_points(XFrame *frame, zx_value self, size_t length) {
+  return open_frame(frame, self, 0, 1, length);
 }
 
 void x_close(XFrame *frame) {
@@ -316,6 +340,10 @@ static void scale_axes(XFrame *frame, XAxis *axes, size_t count) {
       axis->scale =
           x_band(axis->data, from, to, x_number(axis->config, "categoryGapRatio", 0.2),
                  axis->backwards);
+    } else if (axis->point) {
+      /* A scale of points, which the lines of a chart stand on. */
+      axis->ticks = floor(fabs(to - from) / 50);
+      axis->scale = x_points(axis->data, from, to, axis->backwards);
     } else {
       if (axis->backwards) {
         const double other = from;
@@ -435,10 +463,62 @@ static XTick *band_ticks(XFrame *frame, XAxis *axis, int with_grid, size_t *coun
   return ticks;
 }
 
+/* The ticks of a scale of points: one at every category, its label right on it. */
+static XTick *point_ticks(XFrame *frame, XAxis *axis, int with_grid, size_t *count) {
+  XScale scale = axis->scale;
+  zx_value chosen = chart_get(axis->config, "tickInterval"), values = scale.values;
+  if (zxv_is_array(chosen)) {
+    values = chosen;
+  } else if (u_is_function(chosen)) {
+    zx_value some = zxv_array();
+    for (size_t i = 0; i < u_length(scale.values); i++) {
+      zx_value value = u_at(scale.values, i);
+      if (zxv_truth(zxv_call2(chosen, value, zxv_number(i)))) {
+        u_push(some, value);
+      }
+    }
+    values = some;
+  } else {
+    const double spacing = x_number(axis->config, "tickSpacing", 0);
+    const double every =
+        spacing > 0
+            ? ceil((double)u_length(values) / (fabs(scale.to - scale.from) / spacing))
+            : 1;
+    if (every > 1) {
+      zx_value some = zxv_array();
+      for (size_t i = 0; i < u_length(values); i += (size_t)every) {
+        u_push(some, u_at(values, i));
+      }
+      values = some;
+    }
+  }
+  const size_t length = u_length(values);
+  XTick *ticks = chart_allocate(length, sizeof *ticks);
+  size_t used = 0;
+  for (size_t i = 0; i < length; i++) {
+    zx_value value = u_at(values, i);
+    const double at = x_band_place(scale, value);
+    if (at != at) {
+      continue;
+    }
+    XTick *tick = &ticks[used++];
+    tick->value = value;
+    tick->text = with_grid ? zxv_undefined()
+                           : written(axis, value, zxv_to_string(value), "tick");
+    tick->at = at;
+    tick->label_at = 0;
+  }
+  *count = used;
+  return ticks;
+}
+
 static XTick *ticks_of(XFrame *frame, XAxis *axis, int with_grid, size_t *count) {
   *count = 0;
   if (axis->band) {
     return band_ticks(frame, axis, with_grid, count);
+  }
+  if (axis->point) {
+    return point_ticks(frame, axis, with_grid, count);
   }
   if (!u_is_finite(axis->low) || !u_is_finite(axis->high)) {
     return chart_allocate(1, sizeof(XTick));
@@ -699,6 +779,16 @@ static void upright_labels(XFrame *frame, XAxis *axis, XAxisLook look, XTick *ti
   }
 }
 
+static zx_value draw_axis(XFrame *frame, XAxis *axis);
+
+/* One axis, for the charts that name the ones they draw themselves. */
+zx_value x_draw_axis(XFrame *frame, XAxis *axis) {
+  if (axis->position == X_NONE) {
+    return zxv_undefined();
+  }
+  return draw_axis(frame, axis);
+}
+
 static zx_value draw_axis(XFrame *frame, XAxis *axis) {
   const int upright = axis->upright;
   /* Away from the plot. */
@@ -810,15 +900,21 @@ static void grid_lines(XFrame *frame, XAxis *axis, zx_value nodes) {
   free(ticks);
 }
 
-zx_value x_grid(XFrame *frame) {
-  zx_value wanted = chart_get(frame->props, "grid"), nodes = zxv_array();
-  if (zxv_truth(chart_get(wanted, "vertical"))) {
+zx_value x_grid_with(XFrame *frame, int vertical, int horizontal) {
+  zx_value nodes = zxv_array();
+  if (vertical) {
     grid_lines(frame, &frame->x[0], nodes);
   }
-  if (zxv_truth(chart_get(wanted, "horizontal"))) {
+  if (horizontal) {
     grid_lines(frame, &frame->y[0], nodes);
   }
   return group("MuiChartsGrid-root", 0, 0, 0, nodes);
+}
+
+zx_value x_grid(XFrame *frame) {
+  zx_value wanted = chart_get(frame->props, "grid");
+  return x_grid_with(frame, zxv_truth(chart_get(wanted, "vertical")),
+                     zxv_truth(chart_get(wanted, "horizontal")));
 }
 
 /* What stands in a chart without values. */
@@ -862,19 +958,35 @@ zx_value x_label(zx_value series, const char *place) {
 }
 
 static zx_value legend_item(zx_value props, zx_value series, size_t index,
-                            zx_value label) {
+                            zx_value label, int lines) {
   zx_value class_name, color = x_color(props, series, index, &class_name);
-  zx_value rect = zxv_record(
-      "className", zxv_concat(zxv_string("MuiChartsLabelMark-fill"), class_name),
-      "width", zxv_number(13), "height", zxv_number(13));
-  u_set(rect, "fill", color);
-  zx_value drawing =
-      u_node("svg", "", u_element(zxv_string("rect"), rect, zxv_array()));
-  u_attr(drawing, "viewBox", zxv_string("0 0 13 13"));
-  zx_value mark = u_node("div",
-                         "MuiChartsLabelMark-root MuiChartsLabelMark-square "
-                         "MuiChartsLegend-mark",
-                         drawing);
+  zx_value drawing, mark;
+  if (lines) {
+    /* A line of the series color, which the theme of the original draws with. */
+    zx_value path = zxv_record(
+        "className", zxv_concat(zxv_string("MuiChartsLabelMark-fill"), class_name), "d",
+        zxv_string("M 1 8 L 15 8"), "stroke-width", zxv_number(2), "stroke-linecap",
+        zxv_string("round"), "vector-effect", zxv_string("non-scaling-stroke"));
+    u_set(path, "stroke", color);
+    drawing = u_node("svg", "", u_element(zxv_string("path"), path, zxv_array()));
+    u_attr(drawing, "viewBox", zxv_string("0 0 16 16"));
+    u_attr(drawing, "preserveAspectRatio", zxv_string("none"));
+    mark = u_node("div",
+                  "MuiChartsLabelMark-root MuiChartsLabelMark-lineAndMark "
+                  "MuiChartsLegend-mark",
+                  drawing);
+  } else {
+    zx_value rect = zxv_record(
+        "className", zxv_concat(zxv_string("MuiChartsLabelMark-fill"), class_name),
+        "width", zxv_number(13), "height", zxv_number(13));
+    u_set(rect, "fill", color);
+    drawing = u_node("svg", "", u_element(zxv_string("rect"), rect, zxv_array()));
+    u_attr(drawing, "viewBox", zxv_string("0 0 13 13"));
+    mark = u_node("div",
+                  "MuiChartsLabelMark-root MuiChartsLabelMark-square "
+                  "MuiChartsLegend-mark",
+                  drawing);
+  }
   u_attr(mark, "aria-hidden", zxv_string("true"));
   zx_value text = u_node("span", "MuiChartsLabel-root MuiChartsLegend-label", label);
   zx_value item = u_node("li", "MuiChartsLegend-item",
@@ -883,12 +995,12 @@ static zx_value legend_item(zx_value props, zx_value series, size_t index,
   return item;
 }
 
-static zx_value legend(zx_value props) {
+static zx_value legend(zx_value props, int lines) {
   zx_value series = chart_get(props, "series"), items = zxv_array();
   for (size_t i = 0; i < chart_count(series); i++) {
     zx_value label = x_label(u_at(series, i), "legend");
     if (!x_missing(label)) {
-      u_push(items, legend_item(props, u_at(series, i), i, label));
+      u_push(items, legend_item(props, u_at(series, i), i, label, lines));
     }
   }
   return u_length(items)
@@ -913,8 +1025,8 @@ static zx_value sized(zx_value self, zx_value args) {
   return zxv_boolean(1);
 }
 
-zx_value x_chart(zx_value props, zx_value hooks, zx_value description, XDraw draw,
-                 const char *root) {
+zx_value x_chart_marks(zx_value props, zx_value hooks, zx_value description, XDraw draw,
+                       const char *root, int lines) {
   zx_value own_id = zxv_call0(u_get(hooks, "id"));
   zx_value id = x_or(chart_get(props, "id"), own_id);
   zx_value size = zxv_call1(u_get(hooks, "state"), zxv_null());
@@ -929,7 +1041,7 @@ zx_value x_chart(zx_value props, zx_value hooks, zx_value description, XDraw dra
   u_attr(surface, "aria-label", x_or(chart_get(props, "title"), description));
   zx_value children = zxv_array(), about = chart_get(props, "desc");
   if (!zxv_truth(chart_get(props, "hideLegend"))) {
-    zx_value names = legend(props);
+    zx_value names = legend(props, lines);
     if (!u_is_undefined(names)) {
       u_push(children, names);
     }
@@ -952,4 +1064,9 @@ zx_value x_chart(zx_value props, zx_value hooks, zx_value description, XDraw dra
     u_set(wrapper, "style", zxv_string("height:100%"));
   }
   return u_element(zxv_string("div"), wrapper, children);
+}
+
+zx_value x_chart(zx_value props, zx_value hooks, zx_value description, XDraw draw,
+                 const char *root) {
+  return x_chart_marks(props, hooks, description, draw, root, 0);
 }

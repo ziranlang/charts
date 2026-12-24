@@ -1,4 +1,14 @@
-import { x_bar_chart } from "./x-bars.c";
+import { x_bar_chart, x_bar_plot } from "./x-bars.c";
+import {
+  x_line_chart,
+  x_line_plot,
+  x_area_plot,
+  x_mark_plot,
+  x_charts_axis_x,
+  x_charts_axis_y,
+  x_charts_grid,
+  x_charts_container
+} from "./x-lines.c";
 import "./x-stack.c";
 import "./x-frame.c";
 import "./x-scale.c";
@@ -62,7 +72,7 @@ interface BandAxis {
 }
 
 interface LinearAxis {
-  scaleType?: "linear";
+  scaleType?: "linear" | "point";
   min?: number;
   max?: number;
   domainLimit?: "nice" | "strict";
@@ -73,7 +83,7 @@ interface LinearAxis {
 
 type Scales<V> = CommonAxis<V> &
   Omit<BandAxis, "scaleType"> &
-  Omit<LinearAxis, "scaleType"> & { scaleType?: "band" | "linear" };
+  Omit<LinearAxis, "scaleType"> & { scaleType?: "band" | "linear" | "point" };
 
 export type XAxis<V = any> = Scales<V> & {
   position?: "top" | "bottom" | "none";
@@ -167,3 +177,89 @@ export interface BarChartProps extends CommonChartProps {
 }
 
 export const BarChart = x_bar_chart as (props: BarChartProps) => JSX.Element;
+
+/** How a line bends between its points, which the original names after d3. */
+export type CurveType =
+  | "catmullRom"
+  | "linear"
+  | "monotoneX"
+  | "monotoneY"
+  | "natural"
+  | "step"
+  | "stepAfter"
+  | "stepBefore"
+  | "bumpX"
+  | "bumpY";
+
+export interface LineItemIdentifier {
+  type: "line";
+  seriesId: SeriesId;
+  dataIndex: number;
+}
+
+export interface LineSeries {
+  type?: "line";
+  id?: SeriesId;
+  data?: readonly (number | null)[];
+  dataKey?: string;
+  /** The rows of the dataset, which the original leaves untyped. */
+  valueGetter?: (item: any) => number | null;
+  valueFormatter?: (value: number | null, context: { dataIndex: number }) => string;
+  label?: string | ((location: "tooltip" | "legend") => string);
+  color?: string;
+  xAxisId?: AxisId;
+  yAxisId?: AxisId;
+  stack?: string;
+  stackOffset?: "none" | "diverging" | "expand" | "silhouette";
+  stackOrder?: StackOrderType;
+  /** Whether the line fills the ground under it, which its presence alone gives. */
+  area?: boolean;
+  /** Where that ground is. A name of an end keeps it out of the domain. */
+  baseline?: number | "min" | "max";
+  curve?: CurveType;
+  /** Whether a missing value is skipped instead of cutting the line. */
+  connectNulls?: boolean;
+  showMark?: boolean | ((item: LineItemIdentifier, index: number) => boolean);
+  shape?: "circle" | "cross" | "diamond" | "square" | "star" | "triangle" | "wye";
+}
+
+export interface LineChartProps extends CommonChartProps {
+  series: readonly LineSeries[];
+  xAxis?: readonly XAxis[];
+  yAxis?: readonly YAxis[];
+  /** Where a mark of a line stands, which a chart of lines draws last. */
+  onMarkClick?: (event: ClickEvent, item: LineItemIdentifier) => void;
+}
+
+export const LineChart = x_line_chart as (props: LineChartProps) => JSX.Element;
+
+/** One plot of a composed chart, which the container holds with the rest. */
+export interface ChartsContainerProps extends CommonChartProps {
+  children?: unknown;
+  xAxis?: readonly XAxis[];
+  yAxis?: readonly YAxis[];
+}
+
+export const ChartsContainer = x_charts_container as (
+  props: ChartsContainerProps
+) => JSX.Element;
+
+export const BarPlot = x_bar_plot as (props?: Record<string, never>) => JSX.Element;
+export const LinePlot = x_line_plot as (props?: Record<string, never>) => JSX.Element;
+export const AreaPlot = x_area_plot as (props?: Record<string, never>) => JSX.Element;
+export const MarkPlot = x_mark_plot as (props?: Record<string, never>) => JSX.Element;
+
+export interface ChartsAxisProps {
+  axisId?: AxisId;
+  position?: "top" | "bottom" | "left" | "right" | "none";
+}
+
+export const ChartsXAxis = x_charts_axis_x as (props: ChartsAxisProps) => JSX.Element;
+export const ChartsYAxis = x_charts_axis_y as (props: ChartsAxisProps) => JSX.Element;
+
+export interface ChartsGridProps {
+  vertical?: boolean;
+  horizontal?: boolean;
+}
+
+export const ChartsGrid = x_charts_grid as (props: ChartsGridProps) => JSX.Element;

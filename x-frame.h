@@ -11,7 +11,7 @@ enum { X_NONE, X_START, X_END }; /* Bottom or left, and top or right. */
 
 typedef struct XAxis {
   zx_value config, id, data;
-  int upright, band, position, backwards;
+  int upright, band, point, position, backwards;
   double size, offset;
   double low, high, ticks; /* Numbers of a value axis, and how many ticks fit. */
   XScale scale;
@@ -43,13 +43,18 @@ void x_text_size(zx_value text, double size, double weight, double *width,
 zx_value x_text(XText style, zx_value text, double x, double y);
 
 int x_open(XFrame *frame, zx_value self, int categories_upright, size_t length);
+/* Lines share the frame with the bars, but their level axis is one of points,
+ * which have no width, unless a scaleType says otherwise. */
+int x_open_points(XFrame *frame, zx_value self, size_t length);
 size_t x_find_axis(XFrame *frame, int upright, zx_value id);
 void x_extend(XAxis *axis, double low, double high);
 void x_scales(XFrame *frame);
 void x_close(XFrame *frame);
 
 zx_value x_grid(XFrame *frame);
+zx_value x_grid_with(XFrame *frame, int vertical, int horizontal);
 zx_value x_axes(XFrame *frame);
+zx_value x_draw_axis(XFrame *frame, XAxis *axis);
 zx_value x_overlay(XFrame *frame, int empty);
 zx_value x_series_id(zx_value series, size_t index);
 zx_value x_color(zx_value props, zx_value series, size_t index, zx_value *class_name);
@@ -57,5 +62,7 @@ zx_value x_label(zx_value series, const char *place);
 zx_value x_category(XAxis *axis, zx_value value);
 zx_value x_chart(zx_value props, zx_value hooks, zx_value description, XDraw draw,
                  const char *root);
+zx_value x_chart_marks(zx_value props, zx_value hooks, zx_value description, XDraw draw,
+                       const char *root, int lines);
 
 #endif

@@ -63,7 +63,8 @@ XScale x_linear(double low, double high, double from, double to) {
 }
 
 double x_place(XScale scale, double value) {
-  /* Equal ends put every value in the middle. */
+  /* Equal ends put every value in the middle. The rest is the line of the
+   * original's own scale, whose parts keep its numbers to the last bit. */
   const double part =
       scale.high == scale.low ? 0.5 : (value - scale.low) / (scale.high - scale.low);
   return scale.from * (1 - part) + scale.to * part;
@@ -98,6 +99,28 @@ XScale x_band(zx_value values, double from, double to, double gap, int backwards
   scale.step = size / chart_max(1, count);
   scale.bandwidth = scale.step * (1 - gap);
   scale.first = low + (size - scale.step * (count - gap)) / 2;
+  return scale;
+}
+
+/* A scale of points: the categories share the range from end to end, one point
+ * apart, without bands. */
+XScale x_points(zx_value values, double from, double to, int backwards) {
+  XScale scale = {0};
+  scale.from = from;
+  scale.to = to;
+  scale.values = zxv_array();
+  scale.places = zxv_object();
+  for (size_t i = 0; i < chart_count(values); i++) {
+    zx_value value = u_at(values, i), key = category_key(value);
+    if (u_is_undefined(zxv_get(scale.places, key))) {
+      zxv_set(scale.places, key, zxv_number(u_length(scale.values)));
+      u_push(scale.values, value);
+    }
+  }
+  const double count = (double)u_length(scale.values);
+  scale.backwards = backwards;
+  scale.first = count == 1 ? (from + to) / 2 : from;
+  scale.step = count > 1 ? (to - from) / (count - 1) : 0;
   return scale;
 }
 

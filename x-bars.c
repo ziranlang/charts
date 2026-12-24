@@ -3,7 +3,13 @@
 #include <math.h>
 #include <stdlib.h>
 
-/* BarChart of MUI X Charts. */
+/* BarChart of MUI X Charts, and the bar plot that composed charts draw. */
+
+/* A series of bars: one of the chart, or one that says it is. */
+int x_is_bar(zx_value config) {
+  zx_value type = chart_get(config, "type");
+  return x_missing(type) || u_is(type, "bar");
+}
 
 typedef struct XBar {
   XSeries *series;
@@ -73,9 +79,15 @@ static int extent(XSeries *series, zx_value given, size_t index, double low,
   return 1;
 }
 
-static void measure(XStacks *stacks, XFrame *frame, int level) {
+/* What the value axes of a chart need for its bars: every bar from its start to
+ * its end, and zero, which a bar that starts there stands on. Skips the series of
+ * other kinds, which composed charts draw beside the bars. */
+void x_measure_bars(XStacks *stacks, XFrame *frame, int level) {
   for (size_t i = 0; i < stacks->count; i++) {
     XSeries *series = &stacks->series[i];
+    if (!x_is_bar(series->config)) {
+      continue;
+    }
     series->x = x_find_axis(frame, 0, chart_get(series->config, "xAxisId"));
     series->y = x_find_axis(frame, 1, chart_get(series->config, "yAxisId"));
     XAxis *values = level ? &frame->x[series->x] : &frame->y[series->y];
@@ -370,7 +382,8 @@ static XSeries *next_series(XStacks *stacks, size_t *group, size_t *index) {
   return NULL;
 }
 
-static int is_level(zx_value props) {
+/* The layout of the bars of a chart: across, which turns everything around. */
+int x_layout(zx_value props) {
   zx_value layout = chart_get(props, "layout"), series = chart_get(props, "series");
   if (!x_missing(layout)) {
     return u_is(layout, "horizontal");
@@ -383,7 +396,8 @@ static int is_level(zx_value props) {
   return 0;
 }
 
-static zx_value draw_bars(XFrame *frame, XStacks *stacks, int level) {
+/* The bars of a chart, grouped by their stacks, for the chart and the plot. */
+zx_value x_draw_bars(XFrame *frame, XStacks *stacks, int level) {
   XBar *bars = chart_allocate(stacks->count * stacks->length, sizeof *bars);
   size_t count = 0;
   for (size_t i = 0; i < stacks->count; i++) {
@@ -423,20 +437,20 @@ static zx_value draw_bars(XFrame *frame, XStacks *stacks, int level) {
 static zx_value draw(zx_value self, zx_value args) {
   (void)args;
   zx_value props = u_at(self, 0);
-  const int level = is_level(props);
-  XStacks stacks = x_stacks(props, "diverging");
+  const int level = x_layout(props);
+  XStacks stacks = x_stacks_of(props, "diverging", 0);
   XFrame frame;
   if (!x_open(&frame, self, level, stacks.length)) {
     x_stacks_free(&stacks);
     return zxv_array();
   }
-  measure(&stacks, &frame, level);
+  x_measure_bars(&stacks, &frame, level);
   x_scales(&frame);
   int empty = 1;
   for (size_t i = 0; i < stacks.count; i++) {
     empty &= !stacks.series[i].count;
   }
-  zx_value nodes = zxv_list(x_grid(&frame), draw_bars(&frame, &stacks, level));
+  zx_value nodes = zxv_list(x_grid(&frame), x_draw_bars(&frame, &stacks, level));
   zx_value overlay = x_overlay(&frame, empty), axes = x_axes(&frame);
   if (!u_is_undefined(overlay)) {
     u_push(nodes, overlay);
@@ -457,10 +471,50 @@ static zx_value draw(zx_value self, zx_value args) {
   return zxv_list(svg);
 }
 
+/* The plot of bars that a composed chart names among its children. The container
+ * gives it the props of the whole chart, its id and the size of its surface. The
+ * axes hold the lines of the chart too, so that both stand on the same numbers. */
+static zx_value bar_plot_draw(zx_value props) {
+  zx_value self = zxv_list(props, u_get(props, "__id"), u_get(props, "__size"));
+  const int level = x_layout(props);
+  XStacks stacks = x_stacks_of(props, "diverging", 0);
+  XFrame frame;
+  if (!x_open(&frame, self, level, stacks.length)) {
+    x_stacks_free(&stacks);
+    return zxv_undefined();
+  }
+  x_measure_bars(&stacks, &frame, level);
+  XStacks lines = x_stacks_of(props, "none", 1);
+  x_measure_lines(&lines, &frame);
+  x_stacks_free(&lines);
+  x_scales(&frame);
+  zx_value root = x_draw_bars(&frame, &stacks, level);
+  x_close(&frame);
+  x_stacks_free(&stacks);
+  return root;
+}
+
+static zx_value bar_plot_render(zx_value hooks, zx_value args) {
+  (void)hooks;
+  return bar_plot_draw(u_at(args, 0));
+}
+
+/* One component, so that a JSX child of the container holds a node of its own
+ * instead of being drawn at once, without the axes. */
+static zx_value bar_plot_component;
+
+zx_value x_bar_plot(zx_value props) {
+  if (!zxv_truth(bar_plot_component)) {
+    bar_plot_component = zxv_call1(zxv_import("ziran/react", "component"),
+                                   zxv_bind(bar_plot_render, zxv_undefined()));
+  }
+  return zxv_call1(bar_plot_component, props);
+}
+
 /* What a screen reader says: the values with their categories, series by series. */
 static zx_value describe(zx_value props) {
   zx_value all = chart_get(props, "series"), dataset = chart_get(props, "dataset");
-  zx_value configs = chart_get(props, is_level(props) ? "yAxis" : "xAxis");
+  zx_value configs = chart_get(props, x_layout(props) ? "yAxis" : "xAxis");
   XAxis names = {0};
   names.config = chart_at(configs, 0);
   names.data = x_dataset(dataset, names.config);

@@ -165,7 +165,15 @@ static void offset(XSeries **members, size_t count, const size_t *order, size_t 
   pile(members, count, order, length);
 }
 
-XStacks x_stacks(zx_value props, const char *usual_offset) {
+/* The series of one kind: the bars of a chart, or its lines. A composed chart
+ * keeps the kinds apart, which the original does in its own series registry. */
+/* A series of lines: one of the chart, or one that says it is. */
+int x_is_line(zx_value config) {
+  zx_value type = chart_get(config, "type");
+  return x_missing(type) || u_is(type, "line");
+}
+
+XStacks x_stacks_of(zx_value props, const char *usual_offset, int lines) {
   zx_value all = chart_get(props, "series"), dataset = chart_get(props, "dataset");
   XStacks stacks = {0};
   stacks.count = chart_count(all);
@@ -181,13 +189,22 @@ XStacks x_stacks(zx_value props, const char *usual_offset) {
     if (!zxv_is_array(series->data)) {
       chart_error("MUI X Charts: a series has no data");
     }
+    /* A kind that the chart does not draw stays out of the stacks, so that the
+     * bars and the lines keep their groups apart. */
+    if (lines ? !x_is_line(series->config) : !x_is_bar(series->config)) {
+      series->count = 0;
+      series->group = (size_t)-1;
+      continue;
+    }
     if (series->count > stacks.length) {
       stacks.length = series->count;
     }
     series->group = stacks.groups;
     for (size_t j = 0; !x_missing(series->stack) && j < i; j++) {
-      if (zxv_equal(stacks.series[j].stack, series->stack)) {
-        series->group = stacks.series[j].group;
+      XSeries *other = &stacks.series[j];
+      if ((lines ? x_is_line(other->config) : x_is_bar(other->config)) &&
+          zxv_equal(other->stack, series->stack)) {
+        series->group = other->group;
         break;
       }
     }
