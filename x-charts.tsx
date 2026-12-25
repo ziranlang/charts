@@ -11,6 +11,7 @@ import {
 } from "./x-lines.c";
 import { x_pie_chart } from "./x-pies.c";
 import { x_scatter_chart } from "./x-scatters.c";
+import { x_radar_chart } from "./x-radars.c";
 import "./x-stack.c";
 import "./x-frame.c";
 import "./x-scale.c";
@@ -336,3 +337,46 @@ export interface ScatterChartProps extends CommonChartProps {
 export const ScatterChart = x_scatter_chart as (
   props: ScatterChartProps
 ) => JSX.Element;
+
+/** One metric of a radar, which a plain name in `metrics` also gives. */
+export interface RadarMetric {
+  name: string;
+  min?: number;
+  max?: number;
+}
+
+/** The metrics that a radar shows around its circle. */
+export interface RadarConfig {
+  metrics: readonly (string | RadarMetric)[];
+  /** The top of every metric that does not name its own. */
+  max?: number;
+  /** Where the first metric stands, in degrees from the top. */
+  startAngle?: number;
+  /** How far the names stand from the corners of the grid, in pixels. */
+  labelGap?: number;
+  labelFormatter?: (name: string, context: { location: "tick" | "tooltip" }) => string;
+}
+
+export interface RadarSeries {
+  type?: "radar";
+  id?: SeriesId;
+  data: readonly (number | null)[];
+  label?: string | ((location: "tooltip" | "legend") => string);
+  color?: string;
+  /** Whether the line of the series carries a mark on every metric. */
+  hideMark?: boolean;
+  /** Whether the area of the series takes its color. */
+  fillArea?: boolean;
+}
+
+export interface RadarChartProps extends CommonChartProps {
+  series: readonly RadarSeries[];
+  radar: RadarConfig;
+  /** How many rings the grid holds. */
+  divisions?: number;
+  shape?: "sharp" | "circular";
+  /** What fills every second band, or nothing at all. */
+  stripeColor?: ((index: number) => string) | null;
+}
+
+export const RadarChart = x_radar_chart as (props: RadarChartProps) => JSX.Element;

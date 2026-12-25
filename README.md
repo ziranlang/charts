@@ -63,11 +63,13 @@ when the view unmounts to detach the input and resize listeners and the SVG.
 
 ## MUI X Charts
 
-`ziran/charts/x-charts` exports `BarChart`, `LineChart`, `PieChart` and
-`ScatterChart`. Use `ChartsContainer` with `BarPlot`, `LinePlot` and `AreaPlot`
-to combine series. Set `xAxisId` or `yAxisId` on a series to select a named
-axis and `label` on the axis to give it a title.
+`ziran/charts/x-charts` exports `BarChart`, `LineChart`, `PieChart`,
+`ScatterChart` and `RadarChart`. Use `ChartsContainer` with `BarPlot`,
+`LinePlot` and `AreaPlot` to combine series. Set `xAxisId` or `yAxisId` on a
+series to select a named axis and `label` on the axis to give it a title.
 
 Set `innerRadius` on a pie series for a ring. For bubbles, set `markerSize`
-per scatter series. A point’s `z` value does not change its radius. The SDK
-compares supported behavior against `@mui/x-charts` 9.20.0.
+per scatter series. A point’s `z` value does not change its radius. A radar
+names its `radar` metrics and fills every second band of its grid, which
+`divisions` counts, `shape` rounds and `stripeColor` recolors or clears. The
+SDK compares supported behavior against `@mui/x-charts` 9.20.0.
