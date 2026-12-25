@@ -43,8 +43,7 @@ static int fills_area(zx_value config) {
   return zxv_truth(chart_get(config, "area"));
 }
 
-/* The number an area of the series stands on, held inside the plot, which the
- * clip of the original does for the parts that would fall outside it. */
+/* The number an area of the series stands on. */
 static double area_base(XSeries *series, XFrame *frame, XAxis *values, size_t index) {
   zx_value given = chart_get(series->config, "baseline");
   double at;
@@ -58,7 +57,8 @@ static double area_base(XSeries *series, XFrame *frame, XAxis *values, size_t in
     /* The bottom of its own place in the stack, which is zero without one. */
     at = x_place(values->scale, series->start[index]);
   }
-  return chart_min(chart_max(at, frame->top), frame->bottom);
+  (void)frame;
+  return at;
 }
 
 /* What the value axes of a chart need for its lines: the top of every place in
@@ -406,8 +406,8 @@ static void run_free(XRun *run) {
   free(run->rows);
 }
 
-/* The points of one series, held inside the plot, which the clip of the
- * original does for the parts that would fall outside it. */
+/* The points of one series, at the places their values give, which the clip
+ * of the original holds inside the plot without moving them. */
 static void points_of(XSeries *series, XFrame *frame, XAxis *names, XAxis *values,
                       int area, XRun *run) {
   const size_t full = series->count;
@@ -421,15 +421,13 @@ static void points_of(XSeries *series, XFrame *frame, XAxis *names, XAxis *value
     if (!x_value(series, i, &value) || along != along) {
       continue;
     }
-    double top = x_place(values->scale, series->end[i]);
+    const double top = x_place(values->scale, series->end[i]);
     if (top != top) {
       continue;
     }
-    top = chart_min(chart_max(top, frame->top), frame->bottom);
-    run->points[run->count] =
-        (XDot){chart_min(chart_max(along, frame->left), frame->right), top};
-    run->bases[run->count] = (XDot){run->points[run->count].x,
-                                    area ? area_base(series, frame, values, i) : 0};
+    run->points[run->count] = (XDot){along, top};
+    run->bases[run->count] =
+        (XDot){along, area ? area_base(series, frame, values, i) : 0};
     run->rows[run->count] = i;
     run->count++;
   }
