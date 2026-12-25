@@ -64,5 +64,9 @@ zx_value x_chart(zx_value props, zx_value hooks, zx_value description, XDraw dra
                  const char *root);
 zx_value x_chart_marks(zx_value props, zx_value hooks, zx_value description, XDraw draw,
                        const char *root, int lines);
+/* A chart with the legend of its own kind: GIVEN holds the legend element, or
+ * nothing, for the shared one that LINES draws. */
+zx_value x_chart_custom(zx_value props, zx_value hooks, zx_value description, XDraw draw,
+                        const char *root, zx_value given, int lines);
 
 #endif

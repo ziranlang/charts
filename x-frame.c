@@ -1025,8 +1025,8 @@ static zx_value sized(zx_value self, zx_value args) {
   return zxv_boolean(1);
 }
 
-zx_value x_chart_marks(zx_value props, zx_value hooks, zx_value description, XDraw draw,
-                       const char *root, int lines) {
+zx_value x_chart_custom(zx_value props, zx_value hooks, zx_value description,
+                        XDraw draw, const char *root, zx_value given, int lines) {
   zx_value own_id = zxv_call0(u_get(hooks, "id"));
   zx_value id = x_or(chart_get(props, "id"), own_id);
   zx_value size = zxv_call1(u_get(hooks, "state"), zxv_null());
@@ -1041,7 +1041,7 @@ zx_value x_chart_marks(zx_value props, zx_value hooks, zx_value description, XDr
   u_attr(surface, "aria-label", x_or(chart_get(props, "title"), description));
   zx_value children = zxv_array(), about = chart_get(props, "desc");
   if (!zxv_truth(chart_get(props, "hideLegend"))) {
-    zx_value names = legend(props, lines);
+    zx_value names = x_missing(given) ? legend(props, lines) : given;
     if (!u_is_undefined(names)) {
       u_push(children, names);
     }
@@ -1066,7 +1066,12 @@ zx_value x_chart_marks(zx_value props, zx_value hooks, zx_value description, XDr
   return u_element(zxv_string("div"), wrapper, children);
 }
 
+zx_value x_chart_marks(zx_value props, zx_value hooks, zx_value description, XDraw draw,
+                       const char *root, int lines) {
+  return x_chart_custom(props, hooks, description, draw, root, zxv_undefined(), lines);
+}
+
 zx_value x_chart(zx_value props, zx_value hooks, zx_value description, XDraw draw,
                  const char *root) {
-  return x_chart_marks(props, hooks, description, draw, root, 0);
+  return x_chart_custom(props, hooks, description, draw, root, zxv_undefined(), 0);
 }

@@ -9,6 +9,7 @@ import {
   x_charts_grid,
   x_charts_container
 } from "./x-lines.c";
+import { x_pie_chart } from "./x-pies.c";
 import "./x-stack.c";
 import "./x-frame.c";
 import "./x-scale.c";
@@ -263,3 +264,42 @@ export interface ChartsGridProps {
 }
 
 export const ChartsGrid = x_charts_grid as (props: ChartsGridProps) => JSX.Element;
+
+/** One slice of a pie, which the chart of the original turns into an arc. */
+export interface PieItem {
+  id?: SeriesId;
+  value: number;
+  label?: string | ((location: "arc" | "tooltip" | "legend") => string);
+  color?: string;
+}
+
+export interface PieSeries {
+  type?: "pie";
+  id?: SeriesId;
+  data: readonly PieItem[];
+  /** The corner of the pie that the slices stand on, in degrees. */
+  startAngle?: number;
+  endAngle?: number;
+  paddingAngle?: number;
+  innerRadius?: number | string;
+  outerRadius?: number | string;
+  /** How far from the center the labels of the slices stand, in pixels. */
+  arcLabelRadius?: number | string;
+  /** What the slices write: their name, their value, or whatever a function says. */
+  arcLabel?:
+    | "label"
+    | "value"
+    | "formattedValue"
+    | ((item: PieItem) => string | null | undefined);
+  valueFormatter?: (item: PieItem) => string;
+  color?: string;
+  cx?: number | string;
+  cy?: number | string;
+}
+
+export interface PieChartProps extends CommonChartProps {
+  series: readonly PieSeries[];
+  children?: unknown;
+}
+
+export const PieChart = x_pie_chart as (props: PieChartProps) => JSX.Element;
