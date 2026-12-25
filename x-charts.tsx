@@ -10,6 +10,7 @@ import {
   x_charts_container
 } from "./x-lines.c";
 import { x_pie_chart } from "./x-pies.c";
+import { x_scatter_chart } from "./x-scatters.c";
 import "./x-stack.c";
 import "./x-frame.c";
 import "./x-scale.c";
@@ -303,3 +304,35 @@ export interface PieChartProps extends CommonChartProps {
 }
 
 export const PieChart = x_pie_chart as (props: PieChartProps) => JSX.Element;
+
+/** One point of a chart of scattered points. */
+export interface ScatterItem {
+  id?: SeriesId;
+  x: number;
+  y: number;
+  z?: number;
+}
+
+export interface ScatterSeries {
+  type?: "scatter";
+  id?: SeriesId;
+  data: readonly ScatterItem[];
+  /** The radius of every mark of the series, which a bubble chart fills. */
+  markerSize?: number;
+  label?: string | ((location: "tooltip" | "legend") => string);
+  color?: string;
+  xAxisId?: AxisId;
+  yAxisId?: AxisId;
+  valueFormatter?: (value: { x: number; y: number }) => string;
+  /** The keys of the dataset that hold the x and y of every point. */
+  datasetKeys?: { x: string; y: string; id?: string };
+}
+
+export interface ScatterChartProps extends CommonChartProps {
+  series: readonly ScatterSeries[];
+  children?: unknown;
+}
+
+export const ScatterChart = x_scatter_chart as (
+  props: ScatterChartProps
+) => JSX.Element;
