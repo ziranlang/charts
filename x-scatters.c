@@ -11,62 +11,32 @@ static double point_value(zx_value point, const char *name) {
   return zxv_is_number(value) ? zxv_as_number(value) : 0.0 / 0.0;
 }
 
-/* The axes of a chart of scattered points, which hold the numbers of the
- * series themselves when the chart holds none of its own. */
-static int open_points_frame(XFrame *frame, zx_value self, zx_value *given_x,
-                             zx_value *given_y) {
-  zx_value props = u_at(self, 0);
-  zx_value axes[2] = {chart_get(props, "xAxis"), chart_get(props, "yAxis")};
-  const int drawn[2] = {0, 1};
+/* Include explicit axis data and valid coordinate pairs on their own axes.
+ * A line-only trend series participates in the same domain as its samples. */
+static void measure_points(XFrame *frame, zx_value all) {
   for (int side = 0; side < 2; side++) {
-    if (x_missing(axes[side])) {
-      /* The numbers of this side, which the points of the series hold. */
-      zx_value values = zxv_array();
-      zx_value all = chart_get(props, "series");
-      for (size_t i = 0; i < chart_count(all); i++) {
-        zx_value data = chart_get(u_at(all, i), "data");
-        for (size_t j = 0; j < chart_count(data); j++) {
-          const double number = point_value(u_at(data, j), side ? "y" : "x");
-          if (number == number) {
-            u_push(values, zxv_number(number));
-          }
+    size_t count = side ? frame->y_count : frame->x_count;
+    for (size_t i = 0; i < count; i++) {
+      XAxis *axis = side ? &frame->y[i] : &frame->x[i];
+      for (size_t j = 0; j < chart_count(axis->data); j++) {
+        zx_value value = u_at(axis->data, j);
+        if (zxv_is_number(value)) {
+          double number = zxv_as_number(value);
+          x_extend(axis, number, number);
         }
       }
-      zx_value own = zxv_object();
-      u_set(own, "scaleType", zxv_string("linear"));
-      u_set(own, "data", values);
-      axes[side] = zxv_list(own);
-      zx_value copy = zxv_object(), keys = zxv_keys(props);
-      for (size_t i = 0; i < u_length(keys); i++) {
-        zx_value name = u_at(keys, i);
-        if (!u_is(name, "children")) {
-          zxv_set(copy, name, zxv_get(props, name));
-        }
-      }
-      u_set(copy, side ? "yAxis" : "xAxis", axes[side]);
-      /* The self of a draw is a list, whose first slot holds the props. */
-      zxv_set(self, zxv_number(0), copy);
-      props = copy;
     }
   }
-  *given_x = axes[0];
-  *given_y = axes[1];
-  (void)drawn;
-  return x_open_points(frame, self, 0);
-}
-
-/* What the value axes of the chart need for its points. */
-static void measure_points(XFrame *frame) {
-  for (int side = 0; side < 2; side++) {
-    XAxis *axis = side ? &frame->y[0] : &frame->x[0];
-    if (axis->band || axis->point || chart_count(axis->data) < 1) {
-      continue;
-    }
-    for (size_t i = 0; i < chart_count(axis->data); i++) {
-      zx_value at = u_at(axis->data, i);
-      if (zxv_is_number(at)) {
-        const double number = zxv_as_number(at);
-        x_extend(axis, number, number);
+  for (size_t i = 0; i < chart_count(all); i++) {
+    zx_value series = u_at(all, i), data = chart_get(series, "data");
+    XAxis *xs = &frame->x[x_find_axis(frame, 0, chart_get(series, "xAxisId"))];
+    XAxis *ys = &frame->y[x_find_axis(frame, 1, chart_get(series, "yAxisId"))];
+    for (size_t j = 0; j < chart_count(data); j++) {
+      zx_value point = u_at(data, j);
+      double x = point_value(point, "x"), y = point_value(point, "y");
+      if (u_is_finite(x) && u_is_finite(y)) {
+        x_extend(xs, x, x);
+        x_extend(ys, y, y);
       }
     }
   }
@@ -127,45 +97,68 @@ static zx_value describe_scatters(zx_value props) {
 static zx_value draw_scatters(zx_value self, zx_value args) {
   (void)args;
   zx_value props = u_at(self, 0);
-  zx_value given_x, given_y;
-  XStacks none = {0};
+  zx_value all = chart_get(props, "series");
   XFrame frame;
-  if (!open_points_frame(&frame, self, &given_x, &given_y)) {
+  if (!x_open_points(&frame, self, 0)) {
     return zxv_array();
   }
-  measure_points(&frame);
+  /* The shared line frame defaults to categorical x positions. */
+  if (!chart_count(chart_get(props, "xAxis"))) {
+    frame.x[0].point = 0;
+  }
+  measure_points(&frame, all);
   x_scales(&frame);
   int empty = 1;
-  zx_value all = chart_get(props, "series"), roots = zxv_array();
+  zx_value roots = zxv_array();
   for (size_t i = 0; i < chart_count(all); i++) {
     zx_value series = u_at(all, i), data = chart_get(series, "data");
     const double size = x_number(series, "markerSize", 4);
     zx_value class_name, color = x_color(props, series, i, &class_name);
     XAxis *names = &frame.x[x_find_axis(&frame, 0, chart_get(series, "xAxisId"))];
     XAxis *values = &frame.y[x_find_axis(&frame, 1, chart_get(series, "yAxisId"))];
+    const int line = zxv_truth(chart_get(series, "line"));
+    int previous = 0, connected = 0;
+    ChartText path = {zxv_undefined(), 0};
     zx_value marks = zxv_array();
     for (size_t j = 0; j < chart_count(data); j++) {
       zx_value point = u_at(data, j);
       const double x = point_value(point, "x"), y = point_value(point, "y");
-      if (x != x || y != y) {
+      if (!u_is_finite(x) || !u_is_finite(y)) {
+        previous = 0;
         continue;
       }
-      const double along = names->scale.high == names->scale.low
-                               ? (names->scale.from + names->scale.to) / 2
-                               : x_place(names->scale, x);
-      const double down = values->scale.high == values->scale.low
-                              ? (values->scale.from + values->scale.to) / 2
-                              : x_place(values->scale, y);
+      const double along = x_place(names->scale, x);
+      const double down = x_place(values->scale, y);
+      if (line) {
+        chart_append(&path, previous ? "L" : "M");
+        chart_append_point(&path, along, ",", down);
+        connected |= previous;
+        previous = 1;
+      }
+      const double radius = x_number(point, "radius", size);
+      if (!u_is_finite(radius) || radius <= 0) {
+        continue;
+      }
       ChartText place = {zxv_undefined(), 0};
       chart_append(&place, "translate(");
       chart_append_point(&place, along, ", ", down);
       chart_append(&place, ")");
       zx_value mark = zxv_record("cx", zxv_number(0), "cy", zxv_number(0), "r",
-                                 zxv_number(size), "cursor", zxv_string("unset"));
+                                 zxv_number(radius), "cursor", zxv_string("unset"));
       u_set(mark, "transform", chart_finish(&place));
       u_set(mark, "fill", color);
       u_set(mark, "className", zxv_string("MuiScatterChart-marker"));
       u_push(marks, u_element(zxv_string("circle"), mark, zxv_array()));
+    }
+    if (connected) {
+      zx_value stroke = zxv_record("stroke", color, "stroke-width", zxv_number(2),
+                                   "fill", zxv_string("none"), "d", chart_finish(&path));
+      u_set(stroke, "className", zxv_string("MuiScatterChart-line"));
+      zx_value children = zxv_list(u_element(zxv_string("path"), stroke, zxv_array()));
+      for (size_t j = 0; j < chart_count(marks); j++) {
+        u_push(children, u_at(marks, j));
+      }
+      marks = children;
     }
     empty &= !chart_count(marks);
     zx_value group = u_node("g", "MuiScatterChart-series", marks);
@@ -191,7 +184,6 @@ static zx_value draw_scatters(zx_value self, zx_value args) {
   u_number(u_get(svg, "props"), "height", frame.height);
   u_attr(svg, "aria-hidden", zxv_string("true"));
   x_close(&frame);
-  x_stacks_free(&none);
   return zxv_list(svg);
 }
 

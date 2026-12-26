@@ -312,13 +312,17 @@ export interface ScatterItem {
   x: number;
   y: number;
   z?: number;
+  /** Radius in SVG units, overriding markerSize. Zero hides the mark. */
+  radius?: number;
 }
 
 export interface ScatterSeries {
   type?: "scatter";
   id?: SeriesId;
   data: readonly ScatterItem[];
-  /** The radius of every mark of the series, which a bubble chart fills. */
+  /** Join consecutive points in data order with straight segments. */
+  line?: boolean;
+  /** Default radius in SVG units (4). Set to zero for a line-only series. */
   markerSize?: number;
   label?: string | ((location: "tooltip" | "legend") => string);
   color?: string;
@@ -331,6 +335,8 @@ export interface ScatterSeries {
 
 export interface ScatterChartProps extends CommonChartProps {
   series: readonly ScatterSeries[];
+  xAxis?: readonly (XAxis<number> & { scaleType?: "linear" })[];
+  yAxis?: readonly (YAxis<number> & { scaleType?: "linear" })[];
   children?: unknown;
 }
 

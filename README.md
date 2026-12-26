@@ -68,8 +68,21 @@ when the view unmounts to detach the input and resize listeners and the SVG.
 `LinePlot` and `AreaPlot` to combine series. Set `xAxisId` or `yAxisId` on a
 series to select a named axis and `label` on the axis to give it a title.
 
-Set `innerRadius` on a pie series for a ring. For bubbles, set `markerSize`
-per scatter series. A point’s `z` value does not change its radius. A radar
+Set `innerRadius` on a pie series for a ring. For bubbles, set `radius` on each
+scatter point in SVG units. Omit it to use the series `markerSize` (default 4).
+`z` stays independent. Nonpositive or nonfinite radii hide only the mark.
+`line: true` connects adjacent finite points in input order, breaking at invalid
+coordinates. Supply a separate series with computed endpoints for a trend.
+Both series contribute to the axis ranges.
+
+```tsx
+<ScatterChart series={[
+  { data: [{ x: 1, y: 3, radius: 6 }, { x: 2, y: 5, radius: 10 }] },
+  { line: true, markerSize: 0, data: [{ x: 1, y: 3 }, { x: 2, y: 5 }] }
+]} />
+```
+
+A radar
 names its `radar` metrics and fills every second band of its grid, which
 `divisions` counts, `shape` rounds and `stripeColor` recolors or clears. The
 SDK compares supported behavior against `@mui/x-charts` 9.20.0.

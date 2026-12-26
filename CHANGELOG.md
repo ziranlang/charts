@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Set individual bubble radii, connect scatter points and overlay trend lines.
 - Show pie, ring, scatter and bubble charts, and plot series against separate labeled axes.
 - Show radar charts, whose grid, stripes and series areas follow the metrics of the `radar` prop.
 - A line chart with a single value shows it in the middle instead of at the left edge.
