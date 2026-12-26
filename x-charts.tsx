@@ -75,7 +75,7 @@ interface BandAxis {
 }
 
 interface LinearAxis {
-  scaleType?: "linear" | "point";
+  scaleType?: "linear" | "log" | "point";
   min?: number;
   max?: number;
   domainLimit?: "nice" | "strict";
@@ -86,7 +86,7 @@ interface LinearAxis {
 
 type Scales<V> = CommonAxis<V> &
   Omit<BandAxis, "scaleType"> &
-  Omit<LinearAxis, "scaleType"> & { scaleType?: "band" | "linear" | "point" };
+  Omit<LinearAxis, "scaleType"> & { scaleType?: "band" | "linear" | "log" | "point" };
 
 export type XAxis<V = any> = Scales<V> & {
   position?: "top" | "bottom" | "none";
@@ -335,8 +335,8 @@ export interface ScatterSeries {
 
 export interface ScatterChartProps extends CommonChartProps {
   series: readonly ScatterSeries[];
-  xAxis?: readonly (XAxis<number> & { scaleType?: "linear" })[];
-  yAxis?: readonly (YAxis<number> & { scaleType?: "linear" })[];
+  xAxis?: readonly (XAxis<number> & { scaleType?: "linear" | "log" })[];
+  yAxis?: readonly (YAxis<number> & { scaleType?: "linear" | "log" })[];
   children?: unknown;
 }
 

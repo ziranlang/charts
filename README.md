@@ -68,6 +68,13 @@ when the view unmounts to detach the input and resize listeners and the SVG.
 `LinePlot` and `AreaPlot` to combine series. Set `xAxisId` or `yAxisId` on a
 series to select a named axis and `label` on the axis to give it a title.
 
+Set `scaleType: "log"` on either numeric axis for a positive base-10 scale.
+Use original values for `min`, `max`, `tickInterval` arrays and `valueFormatter`.
+Automatic bounds round outward to powers of ten. `domainLimit: "strict"` keeps
+exact bounds. Nonpositive coordinates leave gaps, and nonpositive bounds make
+the axis invalid. Bars and areas default to the lower bound. Automatic bar axes
+leave a decade below a minimum that is itself a power of ten.
+
 Set `innerRadius` on a pie series for a ring. For bubbles, set `radius` on each
 scatter point in SVG units. Omit it to use the series `markerSize` (default 4).
 `z` stays independent. Nonpositive or nonfinite radii hide only the mark.

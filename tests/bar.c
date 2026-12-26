@@ -1,0 +1,7 @@
+#include "../x-bars.c"
+
+/* Supply a measured surface without mounting a window. */
+zx_value bar_nodes(zx_value props) {
+  zx_value box = zxv_record("width", zxv_number(400), "height", zxv_number(300));
+  return draw(zxv_list(props, zxv_string("test"), box), zxv_undefined());
+}

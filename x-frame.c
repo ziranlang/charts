@@ -200,6 +200,7 @@ static XAxis *read_axes(XFrame *frame, int upright, int categories, int points,
     } else {
       axis->band = u_is(type, "band");
       axis->point = u_is(type, "point");
+      axis->logarithmic = u_is(type, "log");
     }
     axis->data = given ? x_dataset(dataset, axis->config) : numbers_until(length);
     if (axis->band && !zxv_is_array(axis->data)) {
@@ -292,6 +293,14 @@ size_t x_find_axis(XFrame *frame, int upright, zx_value id) {
 }
 
 void x_extend(XAxis *axis, double low, double high) {
+  if (axis->logarithmic) {
+    if (!(high > 0)) {
+      return;
+    }
+    if (!(low > 0)) {
+      low = high;
+    }
+  }
   if (u_is_finite(low) && low < axis->low) {
     axis->low = low;
   }
@@ -315,7 +324,11 @@ static void value_domain(XAxis *axis, double size) {
   }
   low = min == min ? min : low;
   high = max == max ? max : high;
-  const double span = fabs(high - low);
+  if (axis->logarithmic && (!(low > 0) || !(high >= low) || !u_is_finite(high))) {
+    axis->low = axis->high = none;
+    return;
+  }
+  const double span = axis->logarithmic ? log10(high) - log10(low) : fabs(high - low);
   const double least = x_number(axis->config, "tickMinStep", none);
   const double most = x_number(axis->config, "tickMaxStep", none);
   const double wanted = x_number(axis->config, "tickNumber", floor(fabs(size) / 50));
@@ -323,7 +336,15 @@ static void value_domain(XAxis *axis, double size) {
                           chart_max(most == most ? ceil(span / most) : 2, wanted));
   if (!u_is(chart_get(axis->config, "domainLimit"), "strict") && u_is_finite(low) &&
       u_is_finite(high)) {
-    x_nice(&low, &high, axis->ticks);
+    if (axis->logarithmic) {
+      const double smallest = low;
+      x_log_nice(&low, &high);
+      if (axis->log_bar_base && low == smallest && low / 10 > 0) {
+        low /= 10;
+      }
+    } else {
+      x_nice(&low, &high, axis->ticks);
+    }
   }
   axis->low = min == min ? min : low;
   axis->high = max == max ? max : high;
@@ -351,7 +372,12 @@ static void scale_axes(XFrame *frame, XAxis *axes, size_t count) {
         to = other;
       }
       value_domain(axis, to - from);
-      axis->scale = x_linear(axis->low, axis->high, from, to);
+      if (axis->logarithmic) {
+        axis->scale = x_linear(log10(axis->low), log10(axis->high), from, to);
+        axis->scale.logarithmic = 1;
+      } else {
+        axis->scale = x_linear(axis->low, axis->high, from, to);
+      }
     }
   }
 }
@@ -524,7 +550,8 @@ static XTick *ticks_of(XFrame *frame, XAxis *axis, int with_grid, size_t *count)
     return chart_allocate(1, sizeof(XTick));
   }
   zx_value chosen = chart_get(axis->config, "tickInterval");
-  XTicks usual = x_ticks(axis->low, axis->high, axis->ticks);
+  XTicks usual = axis->logarithmic ? x_log_ticks(axis->low, axis->high, axis->ticks)
+                                   : x_ticks(axis->low, axis->high, axis->ticks);
   const size_t length = zxv_is_array(chosen) ? u_length(chosen) : usual.count;
   XTick *ticks = chart_allocate(length, sizeof *ticks);
   for (size_t i = 0; i < length; i++) {
@@ -541,7 +568,10 @@ static XTick *ticks_of(XFrame *frame, XAxis *axis, int with_grid, size_t *count)
         with_grid
             ? zxv_undefined()
             : written(axis, tick->value,
-                      x_tick_text(value, axis->low, axis->high, axis->ticks), "tick");
+                      axis->logarithmic ? zxv_to_string(tick->value)
+                                        : x_tick_text(value, axis->low, axis->high,
+                                                      axis->ticks),
+                      "tick");
   }
   return ticks;
 }

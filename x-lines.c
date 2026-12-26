@@ -55,7 +55,8 @@ static double area_base(XSeries *series, XFrame *frame, XAxis *values, size_t in
     at = x_place(values->scale, values->low);
   } else {
     /* The bottom of its own place in the stack, which is zero without one. */
-    at = x_place(values->scale, series->start[index]);
+    double base = series->start[index];
+    at = x_place(values->scale, values->logarithmic && base <= 0 ? values->low : base);
   }
   (void)frame;
   return at;
@@ -82,6 +83,11 @@ void x_measure_lines(XStacks *stacks, XFrame *frame) {
     for (size_t j = 0; j < series->count && j < stacks->length; j++) {
       double value;
       if (!x_value(series, j, &value)) {
+        continue;
+      }
+      if ((values->logarithmic && !(series->end[j] > 0)) ||
+          (names->logarithmic && (j >= chart_count(names->data) ||
+                                  !(u_at_number(names->data, j) > 0)))) {
         continue;
       }
       const double bottom = series->start[j];
@@ -422,12 +428,12 @@ static void points_of(XSeries *series, XFrame *frame, XAxis *names, XAxis *value
       continue;
     }
     const double top = x_place(values->scale, series->end[i]);
-    if (top != top) {
+    const double base = area ? area_base(series, frame, values, i) : 0;
+    if (!u_is_finite(top) || !u_is_finite(base)) {
       continue;
     }
     run->points[run->count] = (XDot){along, top};
-    run->bases[run->count] =
-        (XDot){along, area ? area_base(series, frame, values, i) : 0};
+    run->bases[run->count] = (XDot){along, base};
     run->rows[run->count] = i;
     run->count++;
   }

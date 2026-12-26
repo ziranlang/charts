@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Plot positive values on logarithmic X Charts axes with matching ticks and grid lines.
 - Set individual bubble radii, connect scatter points and overlay trend lines.
 - Show pie, ring, scatter and bubble charts, and plot series against separate labeled axes.
 - Show radar charts, whose grid, stripes and series areas follow the metrics of the `radar` prop.

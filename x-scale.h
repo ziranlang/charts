@@ -6,7 +6,7 @@
 /* Where the values of an axis are on it: numbers along a line, or categories that
  * share it equally. The rules are those of d3-scale, which MUI X Charts draws with. */
 typedef struct XScale {
-  int band;
+  int band, logarithmic;
   double low, high;              /* The first and last number. */
   double from, to;               /* Their places. */
   zx_value values, places;       /* The categories, each once, and their numbers. */
@@ -16,6 +16,7 @@ typedef struct XScale {
 
 typedef struct XTicks {
   double first, step;
+  int powers, endpoints;
   int divides; /* The step is one STEPth. */
   size_t count;
 } XTicks;
@@ -26,6 +27,8 @@ XScale x_points(zx_value values, double from, double to, int backwards);
 double x_place(XScale scale, double value);
 double x_band_place(XScale scale, zx_value value);
 void x_nice(double *low, double *high, double count);
+void x_log_nice(double *low, double *high);
+XTicks x_log_ticks(double low, double high, double count);
 XTicks x_ticks(double low, double high, double count);
 double x_tick(XTicks ticks, size_t index);
 zx_value x_tick_text(double value, double low, double high, double count);

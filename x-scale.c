@@ -63,6 +63,12 @@ XScale x_linear(double low, double high, double from, double to) {
 }
 
 double x_place(XScale scale, double value) {
+  if (scale.logarithmic) {
+    if (!(value > 0) || !u_is_finite(value)) {
+      return 0.0 / 0.0;
+    }
+    value = log10(value);
+  }
   /* Equal ends put every value in the middle. The rest is the line of the
    * original's own scale, whose parts keep its numbers to the last bit. */
   const double part =
@@ -135,6 +141,37 @@ double x_band_place(XScale scale, zx_value value) {
              (scale.backwards ? (double)u_length(scale.values) - 1 - index : index);
 }
 
+/* Keep bounds in data units until placement so formatters and baselines
+ * always receive the original values. */
+void x_log_nice(double *low, double *high) {
+  const double start = pow(10, floor(log10(*low)));
+  const double stop = pow(10, ceil(log10(*high)));
+  if (start > 0 && start <= *low) {
+    *low = start;
+  }
+  if (u_is_finite(stop) && stop >= *high) {
+    *high = stop;
+  }
+}
+
+XTicks x_log_ticks(double low, double high, double count) {
+  XTicks ticks = {0};
+  const double first = ceil(log10(low)), last = floor(log10(high));
+  if (first >= last) {
+    /* A narrow explicit interval may contain no whole decade. */
+    ticks.first = low;
+    ticks.count = low == high ? 1 : 2;
+    ticks.endpoints = 1;
+    ticks.step = high;
+    return ticks;
+  }
+  ticks.powers = 1;
+  ticks.first = first;
+  ticks.step = ceil((last - first) / chart_max(1, count));
+  ticks.count = (size_t)floor((last - first) / ticks.step) + 1;
+  return ticks;
+}
+
 /* Widens the ends to round numbers. */
 void x_nice(double *low, double *high, double count) {
   const int turned = *high < *low;
@@ -182,6 +219,12 @@ XTicks x_ticks(double low, double high, double count) {
 }
 
 double x_tick(XTicks ticks, size_t index) {
+  if (ticks.endpoints) {
+    return index ? ticks.step : ticks.first;
+  }
+  if (ticks.powers) {
+    return pow(10, ticks.first + index * ticks.step);
+  }
   if (!ticks.step) {
     return ticks.first;
   }

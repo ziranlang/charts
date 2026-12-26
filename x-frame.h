@@ -11,7 +11,8 @@ enum { X_NONE, X_START, X_END }; /* Bottom or left, and top or right. */
 
 typedef struct XAxis {
   zx_value config, id, data;
-  int upright, band, point, position, backwards;
+  int upright, band, point, logarithmic, position, backwards;
+  int log_bar_base; /* Leave room below the smallest bar on an automatic axis. */
   double size, offset;
   double low, high, ticks; /* Numbers of a value axis, and how many ticks fit. */
   XScale scale;

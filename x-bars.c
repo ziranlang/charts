@@ -99,6 +99,9 @@ void x_measure_bars(XStacks *stacks, XFrame *frame, int level) {
       chart_error("MUI X Charts: bars need a value axis with numbers");
     }
     zx_value given = series->baseline;
+    if (values->logarithmic && x_missing(given)) {
+      values->log_bar_base = 1;
+    }
     int long_one = 0;
     for (size_t j = 0; j < series->count; j++) {
       double from, to;
@@ -135,6 +138,9 @@ static int place(XFrame *frame, XStacks *stacks, XSeries *series, size_t index,
     return 0;
   }
   zx_value given = series->baseline;
+  if (values->logarithmic && x_missing(given)) {
+    given = zxv_string("min");
+  }
   if (!extent(series, given, index, values->low, values->high, &bar->start,
               &bar->end)) {
     return 0;

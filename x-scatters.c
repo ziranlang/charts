@@ -34,7 +34,8 @@ static void measure_points(XFrame *frame, zx_value all) {
     for (size_t j = 0; j < chart_count(data); j++) {
       zx_value point = u_at(data, j);
       double x = point_value(point, "x"), y = point_value(point, "y");
-      if (u_is_finite(x) && u_is_finite(y)) {
+      if (u_is_finite(x) && u_is_finite(y) && (!xs->logarithmic || x > 0) &&
+          (!ys->logarithmic || y > 0)) {
         x_extend(xs, x, x);
         x_extend(ys, y, y);
       }
@@ -129,6 +130,10 @@ static zx_value draw_scatters(zx_value self, zx_value args) {
       }
       const double along = x_place(names->scale, x);
       const double down = x_place(values->scale, y);
+      if (!u_is_finite(along) || !u_is_finite(down)) {
+        previous = 0;
+        continue;
+      }
       if (line) {
         chart_append(&path, previous ? "L" : "M");
         chart_append_point(&path, along, ",", down);
