@@ -385,9 +385,8 @@ static zx_value draw_radars(zx_value self, zx_value args) {
 
 static zx_value radar_chart(zx_value hooks, zx_value args) {
   zx_value props = u_at(args, 0);
-  return x_chart_custom(props, hooks, describe_radars(props), draw_radars,
-                        "MuiChartsWrapper-root MuiRadarChart-wrapper", zxv_undefined(),
-                        0);
+  return x_chart(props, hooks, describe_radars(props), draw_radars,
+                 "MuiChartsWrapper-root MuiRadarChart-wrapper");
 }
 
 /* One component for every chart, so that each keeps its own id. */

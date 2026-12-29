@@ -205,7 +205,12 @@ interface CommonChartProps {
   title?: string;
   desc?: string;
   hideLegend?: boolean;
-  slotProps?: { legend?: ChartsLegendProps };
+  showToolbar?: boolean;
+  slots?: {
+    toolbar?: (props: Record<string, unknown>) => unknown;
+    legend?: (props: ChartsLegendProps) => unknown;
+  };
+  slotProps?: { legend?: ChartsLegendProps; toolbar?: Record<string, unknown> };
   loading?: boolean;
   localeText?: { loading?: string; noData?: string };
   grid?: { vertical?: boolean; horizontal?: boolean };

@@ -67,7 +67,7 @@ zx_value x_svg_layer(zx_value props, zx_value nodes);
 zx_value x_legend_entry(zx_value props, zx_value series_id, zx_value data_index,
                         size_t index, zx_value label, zx_value type, zx_value color,
                         zx_value class_name);
-zx_value x_legend_list(zx_value props, zx_value items, int vertical);
+zx_value x_legend_list(zx_value props, zx_value items, int pie);
 zx_value x_color(zx_value props, zx_value series, size_t index, zx_value *class_name);
 zx_value x_axis_color(const XAxis *values, const XAxis *names, zx_value data,
                       size_t row, zx_value getter, zx_value color);
@@ -78,9 +78,9 @@ zx_value x_chart(zx_value props, zx_value hooks, zx_value description, XDraw dra
                  const char *root);
 zx_value x_chart_marks(zx_value props, zx_value hooks, zx_value description, XDraw draw,
                        const char *root, int lines);
-/* A chart with the legend of its own kind: GIVEN holds the legend element, or
- * nothing, for the shared one that LINES draws. */
+/* Build the default legend only when its slot is visible and not overridden. */
+typedef zx_value (*XLegend)(zx_value props);
 zx_value x_chart_custom(zx_value props, zx_value hooks, zx_value description,
-                        XDraw draw, const char *root, zx_value given, int lines);
+                        XDraw draw, const char *root, XLegend default_legend, int pie);
 
 #endif

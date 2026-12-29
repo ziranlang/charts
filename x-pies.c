@@ -325,8 +325,7 @@ static zx_value draw_pies(zx_value self, zx_value args) {
 static zx_value pie_chart(zx_value hooks, zx_value args) {
   zx_value props = u_at(args, 0);
   return x_chart_custom(props, hooks, describe_pies(props), draw_pies,
-                        "MuiChartsWrapper-root MuiPieChart-wrapper", pie_legend(props),
-                        0);
+                        "MuiChartsWrapper-root MuiPieChart-wrapper", pie_legend, 1);
 }
 
 /* One component for every chart, so that each keeps its own id. */

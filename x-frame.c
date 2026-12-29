@@ -1195,6 +1195,46 @@ static zx_value legend(zx_value props, int lines) {
   return x_legend_list(props, items, 0);
 }
 
+static zx_value square_legend(zx_value props) {
+  return legend(props, 0);
+}
+
+static zx_value line_legend(zx_value props) {
+  return legend(props, 1);
+}
+
+static zx_value slot_options(zx_value props, int is_legend, int pie) {
+  const char *name = is_legend ? "legend" : "toolbar";
+  zx_value options = chart_get(chart_get(props, "slotProps"), name);
+  zx_value result = zxv_object();
+  if (is_legend) {
+    zx_value direction = x_or(chart_get(options, "direction"),
+                              zxv_string(pie ? "vertical" : "horizontal"));
+    u_set(result, "direction", direction);
+    zx_value classes =
+        zxv_record("root",
+                   zxv_string(pie && u_is(direction, "vertical")
+                                  ? "MuiChartsLegend-root MuiChartsLegend-vertical"
+                                  : "MuiChartsLegend-root MuiChartsLegend-horizontal"),
+                   "item", zxv_string("MuiChartsLegend-item"), "mark",
+                   zxv_string("MuiChartsLegend-mark"), "label",
+                   zxv_string("MuiChartsLegend-label"), "series",
+                   zxv_string("MuiChartsLegend-series"), "hidden",
+                   zxv_string("MuiChartsLegend-hidden"));
+    u_set(result, "classes", classes);
+  }
+  if (u_is_object(options)) {
+    zx_value keys = zxv_keys(options);
+    for (size_t i = 0; i < chart_count(keys); i++) {
+      zx_value key = u_at(keys, i);
+      if (!is_legend || !u_is(key, "position")) {
+        zxv_set(result, key, zxv_get(options, key));
+      }
+    }
+  }
+  return result;
+}
+
 static zx_value pixels_or_all(zx_value props, const char *name) {
   zx_value size = chart_get(props, name);
   return zxv_is_number(size) ? u_pixels("", u_value_number(size), "px")
@@ -1213,7 +1253,7 @@ static zx_value sized(zx_value self, zx_value args) {
 }
 
 zx_value x_chart_custom(zx_value props, zx_value hooks, zx_value description,
-                        XDraw draw, const char *root, zx_value given, int lines) {
+                        XDraw draw, const char *root, XLegend default_legend, int pie) {
   zx_value own_id = zxv_call0(u_get(hooks, "id"));
   zx_value id = x_or(chart_get(props, "id"), own_id);
   zx_value size = zxv_call1(u_get(hooks, "state"), zxv_null());
@@ -1229,8 +1269,15 @@ zx_value x_chart_custom(zx_value props, zx_value hooks, zx_value description,
   u_attr(surface, "role", zxv_string("img"));
   u_attr(surface, "aria-label", x_or(chart_get(props, "title"), description));
   zx_value children = zxv_array(), about = chart_get(props, "desc");
+  zx_value slots = chart_get(props, "slots"), toolbar = chart_get(slots, "toolbar");
+  if (zxv_truth(chart_get(props, "showToolbar")) && u_is_function(toolbar)) {
+    u_push(children, zxv_call1(toolbar, slot_options(props, 0, 0)));
+  }
   if (!zxv_truth(chart_get(props, "hideLegend"))) {
-    zx_value names = x_missing(given) ? legend(props, lines) : given;
+    zx_value custom = chart_get(slots, "legend");
+    zx_value names = u_is_function(custom)
+                         ? zxv_call1(custom, slot_options(props, 1, pie))
+                         : default_legend(props);
     if (!u_is_undefined(names)) {
       u_push(children, names);
     }
@@ -1257,10 +1304,11 @@ zx_value x_chart_custom(zx_value props, zx_value hooks, zx_value description,
 
 zx_value x_chart_marks(zx_value props, zx_value hooks, zx_value description, XDraw draw,
                        const char *root, int lines) {
-  return x_chart_custom(props, hooks, description, draw, root, zxv_undefined(), lines);
+  return x_chart_custom(props, hooks, description, draw, root,
+                        lines ? line_legend : square_legend, 0);
 }
 
 zx_value x_chart(zx_value props, zx_value hooks, zx_value description, XDraw draw,
                  const char *root) {
-  return x_chart_custom(props, hooks, description, draw, root, zxv_undefined(), 0);
+  return x_chart_custom(props, hooks, description, draw, root, square_legend, 0);
 }

@@ -330,8 +330,8 @@ static zx_value draw_scatters(zx_value self, zx_value args) {
 static zx_value scatter_chart(zx_value hooks, zx_value args) {
   zx_value props = scatter_props(u_at(args, 0));
   return x_chart_custom(props, hooks, describe_scatters(props), draw_scatters,
-                        "MuiChartsWrapper-root MuiScatterChart-wrapper",
-                        scatter_legend(props), 0);
+                        "MuiChartsWrapper-root MuiScatterChart-wrapper", scatter_legend,
+                        0);
 }
 
 /* One component for every chart, so that each keeps its own id. */
