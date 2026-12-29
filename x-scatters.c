@@ -285,7 +285,7 @@ static zx_value draw_scatters(zx_value self, zx_value args) {
                                  zxv_number(radius), "cursor", cursor, "transform",
                                  place, "fill", fill, "className", marker);
       if (u_is_function(click)) {
-        x_item_click(mark, click, "scatter", series_id, j, zxv_undefined());
+        x_item_click(mark, click, "scatter", series_id, j);
       }
       u_push(marks, u_element(circle, mark, zxv_array()));
     }

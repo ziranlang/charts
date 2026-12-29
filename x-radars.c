@@ -350,7 +350,7 @@ static zx_value draw_radars(zx_value self, zx_value args) {
       u_set(dot, "className", zxv_string("MuiRadarChart-seriesMark"));
       u_set(dot, "cursor", zxv_string("unset"));
       if (u_is_function(click)) {
-        x_item_click(dot, click, "radar", series_id, j, zxv_undefined());
+        x_item_click(dot, click, "radar", series_id, j);
       }
       u_push(dots, u_element(zxv_string("circle"), dot, zxv_array()));
     }

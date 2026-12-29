@@ -327,7 +327,7 @@ static zx_value draw_bar(XFrame *frame, XBar bar, const XBarMask *mask, double r
   u_set(props, "className", zxv_concat(zxv_string("MuiBarChart-element"), color_class));
   zx_value click = chart_get(frame->props, "onItemClick");
   if (u_is_function(click)) {
-    x_item_click(props, click, "bar", bar.series->id, bar.index, zxv_undefined());
+    x_item_click(props, click, "bar", bar.series->id, bar.index);
   }
   return u_element(zxv_string(tag), props, zxv_array());
 }

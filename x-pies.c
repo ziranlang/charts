@@ -154,8 +154,7 @@ static zx_value slice_label_text(zx_value series, zx_value item, double value) {
     return zxv_number(value);
   }
   if (u_is(label, "formattedValue")) {
-    zx_value formatter = chart_get(series, "valueFormatter");
-    return u_is_function(formatter) ? zxv_call1(formatter, item) : zxv_string("");
+    return chart_get(item, "formattedValue");
   }
   if (u_is_function(label)) {
     return zxv_call1(label, item);
@@ -208,7 +207,7 @@ static zx_value pie_legend(zx_value props) {
   return x_legend_list(props, items, 1);
 }
 
-/* Give the click handler its own slice, preserving caller fields and the
+/* Share the processed slice between labels and clicks, preserving the
  * original index independently of the SVG path and its padding. */
 static zx_value slice_detail(zx_value series, zx_value id, zx_value item, size_t row,
                              zx_value color, double start, double end, double pad) {
@@ -233,6 +232,10 @@ static zx_value slice_detail(zx_value series, zx_value id, zx_value item, size_t
   u_number(detail, "endAngle", end);
   u_number(detail, "padAngle", pad);
   u_set(detail, "color", color);
+  zx_value label = chart_get(detail, "label");
+  if (u_is_function(label)) {
+    u_set(detail, "label", zxv_call1(label, zxv_string("arc")));
+  }
   zx_value formatter = chart_get(series, "valueFormatter");
   zx_value formatted =
       u_is_function(formatter)
@@ -244,6 +247,39 @@ static zx_value slice_detail(zx_value series, zx_value id, zx_value item, size_t
   }
   u_set(detail, "formattedValue", formatted);
   return detail;
+}
+
+/* SVG path bounds overlap across rings. Test the painted sectors from front
+ * to back so a hole or a gap never takes a click from a slice below it. */
+static zx_value click_slice(zx_value self, zx_value args) {
+  zx_value event = u_at(args, 0), rings = u_at(self, 1),
+           box = chart_bounds(u_at(self, 2));
+  const double x = u_num(event, "clientX") - u_num(box, "x");
+  const double y = u_num(event, "clientY") - u_num(box, "y");
+  for (size_t i = u_length(rings); i > 0; i--) {
+    zx_value ring = u_at(rings, i - 1);
+    const double dx = x - u_num(ring, "cx"), dy = y - u_num(ring, "cy");
+    const double distance = sqrt(dx * dx + dy * dy);
+    if (distance < u_num(ring, "inner") || distance > u_num(ring, "outer")) {
+      continue;
+    }
+    const double angle = atan2(dx, -dy);
+    zx_value slices = u_get(ring, "slices");
+    for (size_t j = u_length(slices); j > 0; j--) {
+      zx_value slice = u_at(slices, j - 1);
+      const double pad = u_num(slice, "padAngle") / 2;
+      const double start = u_num(slice, "startAngle") + pad;
+      const double span = u_num(slice, "endAngle") - pad - start;
+      double delta = angle - start;
+      delta -= floor(delta / (2 * M_PI)) * (2 * M_PI);
+      if (span > 0 && delta <= span) {
+        zx_value item = zxv_record("type", zxv_string("pie"), "seriesId",
+                                   u_get(ring, "id"), "dataIndex", zxv_number(j - 1));
+        return zxv_call3(u_at(self, 0), event, item, slice);
+      }
+    }
+  }
+  return zxv_undefined();
 }
 
 /* The slices of every series, drawn around the centers they hold. */
@@ -265,6 +301,8 @@ static zx_value draw_pies(zx_value self, zx_value args) {
   const double drawing_h = height - top - bottom;
   const double available = fmin(drawing_w, drawing_h) / 2;
   const double turn = M_PI / 180;
+  zx_value click = chart_get(props, "onItemClick");
+  zx_value rings = u_is_function(click) ? zxv_array() : zxv_undefined();
   zx_value all_series = chart_get(props, "series"), roots = zxv_array(),
            names = zxv_array();
   for (size_t i = 0; i < chart_count(all_series); i++) {
@@ -296,8 +334,16 @@ static zx_value draw_pies(zx_value self, zx_value args) {
      * out of the whole turn before the values divide it. */
     const double room = (end - start) - chart_count(data) * pad;
     const double share = total ? room / total : 0;
-    zx_value click = chart_get(props, "onItemClick"),
-             series_id = x_series_id(series, i);
+    zx_value series_id = x_series_id(series, i), slices = zxv_undefined();
+    if (u_is_function(click)) {
+      slices = zxv_array();
+      u_push(rings, zxv_record("id", series_id, "cx", zxv_number(cx), "cy",
+                               zxv_number(cy), "inner", zxv_number(inner), "outer",
+                               zxv_number(outer), "slices", slices));
+    }
+    zx_value label = chart_get(series, "arcLabel");
+    const int processed =
+        u_is_function(click) || u_is_function(label) || u_is(label, "formattedValue");
     zx_value arcs = zxv_array(), texts = zxv_array();
     const double minimum = x_number(series, "arcLabelMinAngle", 0);
     double at = start;
@@ -315,9 +361,12 @@ static zx_value draw_pies(zx_value self, zx_value args) {
       u_set(drawn, "className", zxv_string("MuiPieChart-arc"));
       u_set(drawn, "data-index", zxv_number(j));
       u_set(drawn, "d", chart_finish(&path));
+      if (processed) {
+        item = slice_detail(series, series_id, item, j, fill, at, to, pad);
+      }
       if (u_is_function(click)) {
-        zx_value detail = slice_detail(series, series_id, item, j, fill, at, to, pad);
-        x_item_click(drawn, click, "pie", series_id, j, detail);
+        u_push(slices, item);
+        u_set(drawn, "cursor", zxv_string("pointer"));
       }
       u_push(arcs, u_element(zxv_string("path"), drawn, zxv_array()));
       /* The label of the slice, on the middle of its own angle. */
@@ -357,6 +406,10 @@ static zx_value draw_pies(zx_value self, zx_value args) {
   }
   x_polar_overlay(props, nodes, left + drawing_w / 2, top + drawing_h / 2);
   zx_value svg = x_svg_layer(props, nodes);
+  if (u_is_function(click)) {
+    u_attr(svg, "onClick",
+           zxv_bind(click_slice, zxv_list(click, rings, u_at(self, 1))));
+  }
   ChartText box = {zxv_undefined(), 0};
   chart_append(&box, "0 0 ");
   chart_append_point(&box, width, " ", height);

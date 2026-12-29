@@ -680,7 +680,7 @@ static zx_value mark_plot(XFrame *frame, XStacks *stacks) {
         u_set(mark, "stroke", stroke);
       }
       if (u_is_function(click)) {
-        x_item_click(mark, click, "line", series->id, row, zxv_undefined());
+        x_item_click(mark, click, "line", series->id, row);
       }
       mark = u_element(zxv_string(round ? "circle" : "path"), mark, zxv_array());
       u_set(mark, "data-series-id", series->id);
