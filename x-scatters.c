@@ -1,4 +1,5 @@
 #include "x-stack.h"
+#include "x-batch.h"
 #include "x-scatter-hit.h"
 
 #include <math.h>
@@ -196,7 +197,8 @@ static zx_value scatter_click(zx_value self, zx_value args) {
   if (!x_missing(item)) {
     zx_value props = u_at(self, 0);
     x_focus_select(props, u_get(item, "seriesId"), u_num(item, "dataIndex"));
-    if (!zxv_truth(chart_get(props, "disableHitArea")) &&
+    if ((!zxv_truth(chart_get(props, "disableHitArea")) ||
+         u_is(chart_get(props, "renderer"), "svg-batch")) &&
         u_is_function(chart_get(props, "onItemClick"))) {
       return zxv_call2(chart_get(props, "onItemClick"), event, item);
     }
@@ -241,6 +243,7 @@ static zx_value draw_scatters(zx_value self, zx_value args) {
     axis->sizes = x_map(chart_get(config, "sizeMap"), axis->data, 1, config);
   }
   const zx_value click = chart_get(props, "onItemClick");
+  const int batched = u_is(chart_get(props, "renderer"), "svg-batch");
   const int direct = zxv_truth(chart_get(props, "disableHitArea"));
   const int hover = u_is_function(chart_get(props, "__setItemHover"));
   zx_value hits = zxv_undefined();
@@ -248,7 +251,7 @@ static zx_value draw_scatters(zx_value self, zx_value args) {
            visible = chart_get(focus, "visible");
   int focus_series = x_missing(visible) ? -1 : u_int(visible, 0),
       focus_row = x_missing(visible) ? -1 : u_int(visible, 1);
-  if (!x_missing(focus) || hover || (u_is_function(click) && !direct)) {
+  if (!x_missing(focus) || hover || (u_is_function(click) && (!direct || batched))) {
     size_t count = 0;
     for (size_t i = 0; i < chart_count(all); i++) {
       count += chart_count(chart_get(u_at(all, i), "data"));
@@ -279,6 +282,7 @@ static zx_value draw_scatters(zx_value self, zx_value args) {
     const int line = zxv_truth(chart_get(series, "line"));
     int previous = 0, connected = 0;
     ChartText path = {zxv_undefined(), 0};
+    XBatch batch = {0};
     zx_value marks = zxv_array();
     const size_t count = chart_count(data);
     const zx_value circle = zxv_string("circle"), cursor = zxv_string("unset");
@@ -324,11 +328,6 @@ static zx_value draw_scatters(zx_value self, zx_value args) {
       if (!u_is_finite(radius) || radius <= 0) {
         continue;
       }
-      /* A transform always has two coordinates. Avoid building and reducing
-       * a temporary array of path fragments for every marker. */
-      zx_value place = zxv_concat(
-          zxv_concat(zxv_concat(prefix, zxv_to_string(zxv_number(along))), separator),
-          zxv_concat(zxv_to_string(zxv_number(down)), end));
       zx_value fill = zxv_undefined();
       if (colors && colors->colors.count) {
         fill = scatter_map(colors, point, j, 0);
@@ -344,6 +343,24 @@ static zx_value draw_scatters(zx_value self, zx_value args) {
       if (state == X_HIGHLIGHT) {
         radius *= 1.2;
       }
+      if (batched) {
+        if (along >= frame.left && along <= frame.right && down >= frame.top &&
+            down <= frame.bottom) {
+          ChartText *dots = batch_mark(&batch, marks, fill, state);
+          chart_append(dots, "M");
+          chart_append_point(dots, along - radius, " ", down);
+          chart_append(dots, "a");
+          chart_append_point(dots, radius, " ", radius);
+          /* Noncoincident endpoints are required for a full SVG arc. */
+          chart_append(dots, " 0 1 1 0 0.01 ");
+        }
+        continue;
+      }
+      /* A transform always has two coordinates. Avoid building and reducing
+       * a temporary array of path fragments for every marker. */
+      zx_value place = zxv_concat(
+          zxv_concat(zxv_concat(prefix, zxv_to_string(zxv_number(along))), separator),
+          zxv_concat(zxv_to_string(zxv_number(down)), end));
       zx_value mark = zxv_record("cx", zxv_number(0), "cy", zxv_number(0), "r",
                                  zxv_number(radius), "cursor", cursor, "transform",
                                  place, "fill", fill, "className", marker);
@@ -353,6 +370,7 @@ static zx_value draw_scatters(zx_value self, zx_value args) {
       }
       u_push(marks, u_element(circle, mark, zxv_array()));
     }
+    batch_flush(&batch, marks);
     if (connected) {
       zx_value stroke =
           zxv_record("stroke", color, "stroke-width", zxv_number(2), "fill",
@@ -393,7 +411,7 @@ static zx_value draw_scatters(zx_value self, zx_value args) {
         props, u_at(self, 1), hits, zxv_number(frame.left), zxv_number(frame.top),
         zxv_number(frame.right), zxv_number(frame.bottom),
         direct ? zxv_string("item") : chart_get(props, "hitAreaRadius"));
-    if (!x_missing(focus) || (!direct && u_is_function(click))) {
+    if (!x_missing(focus) || ((!direct || batched) && u_is_function(click))) {
       u_attr(svg, "onClick", zxv_bind(scatter_click, captured));
     }
     if (hover) {

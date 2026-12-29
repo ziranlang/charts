@@ -419,6 +419,7 @@ interface AxisHighlights {
 
 export interface BarChartProps
   extends CommonChartProps, AxisHighlights, SeriesVisibility<"bar"> {
+  renderer?: "svg-single" | "svg-batch";
   axesGap?: number;
   series: readonly BarSeries[];
   xAxis?: readonly XAxis[];
@@ -699,6 +700,7 @@ interface SeriesVisibility<T extends string> {
 
 export interface ScatterChartProps
   extends CommonChartProps, AxisHighlights, SeriesVisibility<"scatter"> {
+  renderer?: "svg-single" | "svg-batch";
   hitAreaRadius?: number | "item";
   disableHitArea?: boolean;
   /** @deprecated MUI 9.20 uses disableHitArea. */

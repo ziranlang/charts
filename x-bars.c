@@ -1,4 +1,5 @@
 #include "x-stack.h"
+#include "x-batch.h"
 
 #include <math.h>
 #include <stdlib.h>
@@ -475,6 +476,37 @@ int x_layout(zx_value props) {
 }
 
 /* The bars of a chart, grouped by their stacks, for the chart and the plot. */
+static void batch_bar(ChartText *path, XBar b, int level, double radius) {
+  double r = fmin(radius, fmin(b.width, b.height) / 2);
+  double positive = b.way > 0 ? r : 0, negative = b.way < 0 ? r : 0;
+  double corners[] = {level ? negative : positive, positive,
+                      level ? positive : negative, negative};
+  chart_append(path, "M");
+  chart_append_point(path, b.x + corners[0], ",", b.y);
+  for (int i = 0; i < 4; i++) {
+    double next = corners[(i + 1) % 4];
+    chart_append(path, i % 2 ? "v" : "h");
+    chart_append_number(path, (i < 2 ? 1 : -1) *
+                                  ((i % 2 ? b.height : b.width) - corners[i] - next));
+    chart_append(path, "a");
+    chart_append_point(path, next, ",", next);
+    chart_append(path, " 0 0 1 ");
+    chart_append_point(path, i == 1 || i == 2 ? -next : next, ",",
+                       i < 2 ? next : -next);
+  }
+  chart_append(path, "Z");
+}
+
+static zx_value batch_click(zx_value self, zx_value args) {
+  zx_value event = u_at(args, 0), box = chart_bounds(u_at(self, 1));
+  zx_value item = bar_at(u_at(self, 2), u_num(event, "clientX") - x_number(box, "x", 0),
+                         u_num(event, "clientY") - x_number(box, "y", 0));
+  if (!x_missing(item)) {
+    return zxv_call2(u_at(self, 0), event, item);
+  }
+  return zxv_undefined();
+}
+
 static zx_value draw_bars(XFrame *frame, XStacks *stacks, int level, zx_value hits) {
   XHighlight highlight = x_highlight(frame->props, "bar");
   size_t capacity = 0;
@@ -530,6 +562,8 @@ static zx_value draw_bars(XFrame *frame, XStacks *stacks, int level, zx_value hi
     if (!mapped) {
       class_name = zxv_concat(class_name, color_class);
     }
+    XBatch batch = {0};
+    int batched = u_is(chart_get(frame->props, "renderer"), "svg-batch");
     const int labelled = zxv_truth(chart_get(series->config, "barLabel"));
     for (size_t i = starts[series->index]; i < starts[series->index + 1]; i++) {
       size_t row = bars[i].index;
@@ -538,8 +572,21 @@ static zx_value draw_bars(XFrame *frame, XStacks *stacks, int level, zx_value hi
                  : color;
       const XBarMask *mask = masks ? &masks[group * stacks->length + row] : NULL;
       int state = x_emphasis(&highlight, series->index, row);
-      u_push(nodes, draw_bar(frame, bars[i], mask, radius, level, fill, class_name,
-                             click, state, hits));
+      if (batched) {
+        XBar bar = bars[i];
+        if (!series->hidden) {
+          if (!u_is_undefined(hits)) {
+            u_push(hits, zxv_list(zxv_number(bar.x), zxv_number(bar.y),
+                                  zxv_number(bar.x + bar.width),
+                                  zxv_number(bar.y + bar.height), zxv_undefined(),
+                                  series->id, zxv_number(row)));
+          }
+          batch_bar(batch_mark(&batch, nodes, fill, state), bar, level, radius);
+        }
+      } else {
+        u_push(nodes, draw_bar(frame, bars[i], mask, radius, level, fill, class_name,
+                               click, state, hits));
+      }
       zx_value text = labelled ? draw_label(bars[i], level) : zxv_undefined();
       if (!u_is_undefined(text)) {
         x_emphasis_attrs(u_get(text, "props"), state, 0.3, 0);
@@ -549,6 +596,7 @@ static zx_value draw_bars(XFrame *frame, XStacks *stacks, int level, zx_value hi
         u_push(texts, text);
       }
     }
+    batch_flush(&batch, nodes);
     u_push(groups, series_group(series, "MuiBarChart-series", nodes));
     if (labelled) {
       u_push(labels, series_group(series, "MuiBarChart-seriesLabels", texts));
@@ -586,7 +634,10 @@ static zx_value draw(zx_value self, zx_value args) {
   zx_value keyboard = chart_get(props, "__keyboard");
   int hover = u_is_function(chart_get(props, "__setItemHover"));
   int pick = stacks.count > 1 && !x_missing(keyboard);
-  zx_value hits = hover || pick ? zxv_array() : zxv_undefined();
+  zx_value click = chart_get(props, "onItemClick");
+  int batch_events =
+      u_is(chart_get(props, "renderer"), "svg-batch") && u_is_function(click);
+  zx_value hits = hover || pick || batch_events ? zxv_array() : zxv_undefined();
   zx_value nodes = zxv_list(x_grid(&frame), draw_bars(&frame, &stacks, level, hits));
   zx_value overlay = x_overlay(&frame, empty), axes = x_axes(&frame);
   if (!u_is_undefined(overlay)) {
@@ -601,6 +652,9 @@ static zx_value draw(zx_value self, zx_value args) {
   chart_append_point(&box, frame.width, " ", frame.height);
   x_gradients(&frame, nodes);
   zx_value svg = x_svg_layer(props, nodes);
+  if (batch_events) {
+    u_attr(svg, "onClick", zxv_bind(batch_click, zxv_list(click, frame.id, hits)));
+  }
   if (pick) {
     u_set(keyboard, "pick", zxv_bind(bar_pick, hits));
   }
