@@ -1359,7 +1359,7 @@ static zx_value legend_click(zx_value self, zx_value args) {
  * data index, even when earlier slices have no legend label. */
 zx_value x_legend_entry(zx_value props, zx_value series_id, zx_value data_index,
                         size_t index, zx_value label, zx_value type, zx_value color,
-                        zx_value class_name) {
+                        zx_value class_name, int hidden) {
   zx_value options = legend_props(props), classes = chart_get(options, "classes");
   zx_value click = chart_get(options, "onItemClick");
   zx_value mark = x_legend_mark(type, color, class_name);
@@ -1373,6 +1373,10 @@ zx_value x_legend_entry(zx_value props, zx_value series_id, zx_value data_index,
   add_class(text,
             custom ? chart_get(classes, "label") : zxv_string("MuiChartsLegend-label"));
   add_class(entry, chart_get(classes, "series"));
+  if (hidden) {
+    add_class(entry, custom ? chart_get(classes, "hidden")
+                            : zxv_string("MuiChartsLegend-hidden"));
+  }
   add_class(item, chart_get(classes, "item"));
   u_attr(item, "data-series", series_id);
   if (!x_missing(data_index)) {
@@ -1427,7 +1431,7 @@ static zx_value legend(zx_value props, int lines) {
       zx_value type = x_or(chart_get(config, "labelMarkType"),
                            zxv_string(lines ? "line+mark" : "square"));
       u_push(items, x_legend_entry(props, x_series_id(config, i), zxv_undefined(),
-                                   u_length(items), label, type, color, class_name));
+                                   u_length(items), label, type, color, class_name, 0));
     }
   }
   return x_legend_list(props, items, 0);

@@ -1,4 +1,5 @@
 #include "x-stack.h"
+#include "x-order.h"
 
 #include <math.h>
 #include <stdlib.h>
@@ -49,6 +50,95 @@ static double slice_value(zx_value item) {
   return zxv_is_number(value) ? zxv_as_number(value) : 0;
 }
 
+/* d3 orders the angles, but returns the arcs in input order. Keep the
+ * original row for selection and a separate rank for formatter callbacks. */
+typedef struct PieArc {
+  double value, start, end;
+  size_t rank;
+  int hidden;
+} PieArc;
+
+static int pie_before(double a, double b, const void *context) {
+  zx_value compare = *(const zx_value *)context;
+  zx_value result = zxv_call2(compare, zxv_number(a), zxv_number(b));
+  return zxv_is_number(result) && zxv_as_number(result) < 0;
+}
+
+static unsigned char *hidden_rows(zx_value hidden, zx_value id, size_t n) {
+  if (!chart_count(hidden)) {
+    return NULL;
+  }
+  unsigned char *rows = chart_allocate(n, sizeof *rows);
+  for (size_t k = 0; k < chart_count(hidden); k++) {
+    zx_value item = u_at(hidden, k);
+    const double row = x_number(item, "dataIndex", -1);
+    if (row >= 0 && row < n && floor(row) == row &&
+        zxv_equal(chart_get(item, "seriesId"), id)) {
+      rows[(size_t)row] = 1;
+    }
+  }
+  return rows;
+}
+
+static PieArc *pie_angles(zx_value data, zx_value id, zx_value hidden, zx_value sort,
+                          double start, double end, double *pad) {
+  const size_t n = chart_count(data);
+  PieArc *arcs = chart_allocate(n, sizeof *arcs);
+  unsigned char *rows = hidden_rows(hidden, id, n);
+  const int desc = u_is(sort, "desc"), custom = u_is_function(sort);
+  const int sorted = desc || custom || u_is(sort, "asc");
+  size_t *order = sorted ? chart_allocate(n, sizeof *order) : NULL;
+  double *keys = sorted ? chart_allocate(n, sizeof *keys) : NULL;
+  double total = 0;
+  size_t visible = 0;
+  for (size_t j = 0; j < n; j++) {
+    arcs[j].hidden = rows && rows[j];
+    arcs[j].value = slice_value(u_at(data, j));
+    if (arcs[j].hidden) {
+      continue;
+    }
+    total += fmax(0, arcs[j].value);
+    if (sorted) {
+      order[visible] = j;
+      keys[j] = desc ? -arcs[j].value : arcs[j].value;
+    }
+    visible++;
+  }
+  free(rows);
+  if (sorted) {
+    size_t *scratch = chart_allocate(visible, sizeof *scratch);
+    if (custom) {
+      sort_with(order, visible, keys, scratch, pie_before, &sort);
+    } else {
+      sort_by(order, visible, keys, scratch);
+    }
+    free(scratch);
+    free(keys);
+  }
+  const double span = fmin(2 * M_PI, end - start);
+  *pad = visible ? fmin(*pad, span / visible) : 0;
+  const double share = total ? (span - visible * *pad) / total : 0;
+  double at = start;
+  size_t rank = 0;
+  for (size_t k = 0; k < (sorted ? visible : n); k++) {
+    PieArc *arc = &arcs[sorted ? order[k] : k];
+    if (arc->hidden) {
+      continue;
+    }
+    arc->rank = rank++;
+    arc->start = at;
+    at = at + fmax(0, arc->value) * share + *pad;
+    arc->end = at;
+  }
+  free(order);
+  return arcs;
+}
+
+static zx_value pie_number(double value) {
+  return floor(value) == value ? x_tick_text(value, 0, 1, 1)
+                               : zxv_to_string(zxv_number(value));
+}
+
 /* A color of one slice: its own, the series', the chart's list, or the usual
  * ones of the original by the place of the slice. */
 static zx_value slice_color(zx_value props, zx_value series, zx_value item,
@@ -95,7 +185,7 @@ static void write_arc_head(ChartText *path, double radius, int wide, int sweep) 
 static void write_arc(ChartText *path, double start, double end, double inner,
                       double outer) {
   const double whole = 2 * M_PI, span = end - start;
-  if (outer < 0 || inner < 0 || span <= 0) {
+  if (outer < 0 || inner < 0 || span < 0) {
     return;
   }
   if (span >= whole - 1e-12) {
@@ -119,6 +209,14 @@ static void write_arc(ChartText *path, double start, double end, double inner,
       write_arc_head(path, inner, 1, 0);
       write_point(path, inner, start);
     }
+    chart_append(path, "Z");
+    return;
+  }
+  if (span <= 1e-12) {
+    chart_append(path, "M");
+    write_point(path, outer, start);
+    chart_append(path, "L");
+    write_point(path, inner, start);
     chart_append(path, "Z");
     return;
   }
@@ -186,6 +284,9 @@ static zx_value pie_legend(zx_value props) {
   zx_value all = chart_get(props, "series"), items = zxv_array();
   for (size_t i = 0; i < chart_count(all); i++) {
     zx_value series = u_at(all, i), data = chart_get(series, "data");
+    zx_value series_id = x_series_id(series, i);
+    unsigned char *rows =
+        hidden_rows(chart_get(props, "hiddenItems"), series_id, chart_count(data));
     for (size_t j = 0; j < chart_count(data); j++) {
       zx_value item = u_at(data, j), label = chart_get(item, "label");
       if (x_missing(label)) {
@@ -197,12 +298,13 @@ static zx_value pie_legend(zx_value props) {
         type = zxv_string("circle");
       }
       u_push(items,
-             x_legend_entry(props, x_series_id(series, i), zxv_number(j),
-                            u_length(items), label,
+             x_legend_entry(props, series_id, zxv_number(j), u_length(items), label,
                             x_or(type, x_or(chart_get(series, "labelMarkType"),
                                             zxv_string("circle"))),
-                            slice_color(props, series, item, j), zxv_string("")));
+                            slice_color(props, series, item, j), zxv_string(""),
+                            rows && rows[j]));
     }
+    free(rows);
   }
   return x_legend_list(props, items, 1);
 }
@@ -210,7 +312,7 @@ static zx_value pie_legend(zx_value props) {
 /* Share the processed slice between labels and clicks, preserving the
  * original index independently of the SVG path and its padding. */
 static zx_value slice_detail(zx_value series, zx_value id, zx_value item, size_t row,
-                             zx_value color, double start, double end, double pad) {
+                             zx_value color, PieArc arc, double pad) {
   zx_value detail = zxv_object(), index = zxv_number(row);
   if (u_is_object(item)) {
     zx_value keys = zxv_keys(item);
@@ -224,12 +326,13 @@ static zx_value slice_detail(zx_value series, zx_value id, zx_value item, size_t
         zxv_concat(zxv_string("auto-generated-pie-id-"), zxv_to_string(id));
     u_set(detail, "id", u_number_suffix(zxv_concat(prefix, zxv_string("-")), row, ""));
   }
-  double value = slice_value(item);
+  double value = arc.value;
   u_number(detail, "value", value);
-  u_set(detail, "index", index);
+  u_number(detail, "index", arc.rank);
+  u_set(detail, "hidden", zxv_boolean(arc.hidden));
   u_set(detail, "dataIndex", index);
-  u_number(detail, "startAngle", start);
-  u_number(detail, "endAngle", end);
+  u_number(detail, "startAngle", arc.start);
+  u_number(detail, "endAngle", arc.end);
   u_number(detail, "padAngle", pad);
   u_set(detail, "color", color);
   zx_value label = chart_get(detail, "label");
@@ -242,8 +345,7 @@ static zx_value slice_detail(zx_value series, zx_value id, zx_value item, size_t
           ? zxv_call2(formatter, detail, zxv_record("dataIndex", index))
           : zxv_undefined();
   if (x_missing(formatted)) {
-    formatted = floor(value) == value ? x_tick_text(value, 0, 1, 1)
-                                      : zxv_to_string(zxv_number(value));
+    formatted = pie_number(value);
   }
   u_set(detail, "formattedValue", formatted);
   return detail;
@@ -327,31 +429,32 @@ static zx_value draw_pies(zx_value self, zx_value args) {
             : part_of(chart_get(series, "arcLabelRadius"), available);
     const double start = x_number(series, "startAngle", 0) * turn;
     const double end = x_number(series, "endAngle", 360) * turn;
-    const double pad = x_number(series, "paddingAngle", 0) * turn;
-    double total = 0;
-    for (size_t j = 0; j < chart_count(data); j++) {
-      total += slice_value(u_at(data, j));
-    }
-    /* The padding of every slice leaves the circle first, which d3 shares
-     * out of the whole turn before the values divide it. */
-    const double room = (end - start) - chart_count(data) * pad;
-    const double share = total ? room / total : 0;
+    double padding = x_number(series, "paddingAngle", 0) * turn;
     zx_value series_id = x_series_id(series, i), slices = zxv_undefined();
+    PieArc *angles =
+        pie_angles(data, series_id, chart_get(props, "hiddenItems"),
+                   chart_get(series, "sortingValues"), start, end, &padding);
     if (u_is_function(click)) {
       slices = zxv_array();
       u_push(rings, zxv_record("id", series_id, "cx", zxv_number(cx), "cy",
                                zxv_number(cy), "slices", slices));
     }
     zx_value label = chart_get(series, "arcLabel");
-    const int processed =
-        u_is_function(click) || u_is_function(label) || u_is(label, "formattedValue");
+    const int processed = u_is_function(click) || u_is_function(label) ||
+                          (u_is(label, "formattedValue") &&
+                           u_is_function(chart_get(series, "valueFormatter")));
     zx_value arcs = zxv_array(), texts = zxv_array();
     const double minimum = x_number(series, "arcLabelMinAngle", 0);
-    double at = start;
+    double previous = start;
     for (size_t j = 0; j < chart_count(data); j++) {
       zx_value item = u_at(data, j);
-      const double value = slice_value(item);
-      const double to = at + value * share + pad;
+      PieArc arc = angles[j];
+      if (arc.hidden) {
+        arc.rank = j;
+        arc.start = arc.end = previous;
+      }
+      const double at = arc.start, to = arc.end, value = arc.value,
+                   pad = arc.hidden ? 0 : padding;
       ChartText path = {zxv_undefined(), 0};
       const int state = x_emphasis(&highlight, i, j);
       double inside = inner, outside = outer;
@@ -374,7 +477,7 @@ static zx_value draw_pies(zx_value self, zx_value args) {
       u_set(drawn, "data-index", zxv_number(j));
       u_set(drawn, "d", chart_finish(&path));
       if (processed) {
-        item = slice_detail(series, series_id, item, j, fill, at, to, pad);
+        item = slice_detail(series, series_id, item, j, fill, arc, pad);
       }
       if (u_is_function(click)) {
         u_number(item, "innerRadius", inside);
@@ -390,16 +493,21 @@ static zx_value draw_pies(zx_value self, zx_value args) {
       zx_value text = zxv_record("x", zxv_number(label_at * sin(middle)), "y",
                                  zxv_number(-label_at * cos(middle)));
       x_emphasis_attrs(text, state, 1, 0);
+      if (arc.hidden) {
+        u_number(text, "fill-opacity", 0);
+      }
       u_set(text, "className", zxv_string("MuiPieChart-arcLabel"));
       u_set(text, "text-anchor", zxv_string("middle"));
       u_set(text, "dominant-baseline", zxv_string("middle"));
-      zx_value written = (to - at) * (180 / M_PI) < minimum
-                             ? zxv_undefined()
+      zx_value written = (to - at) * (180 / M_PI) < minimum ? zxv_undefined()
+                         : !processed && u_is(label, "formattedValue")
+                             ? pie_number(value)
                              : slice_label_text(series, item, value);
       u_push(texts, u_element(zxv_string("text"), text,
                               x_missing(written) ? zxv_array() : zxv_list(written)));
-      at = to;
+      previous = to;
     }
+    free(angles);
     ChartText place = {zxv_undefined(), 0};
     chart_append(&place, "translate(");
     chart_append_point(&place, cx, ", ", cy);
@@ -439,6 +547,17 @@ static zx_value draw_pies(zx_value self, zx_value args) {
 
 static zx_value pie_chart(zx_value hooks, zx_value args) {
   zx_value props = u_at(args, 0);
+  zx_value initial =
+      zxv_call1(u_get(hooks, "state"), chart_get(props, "initialHiddenItems"));
+  if (x_missing(chart_get(props, "hiddenItems")) && chart_count(u_at(initial, 0))) {
+    zx_value own = zxv_object(), keys = zxv_keys(props);
+    for (size_t i = 0; i < chart_count(keys); i++) {
+      zx_value key = u_at(keys, i);
+      zxv_set(own, key, zxv_get(props, key));
+    }
+    u_set(own, "hiddenItems", u_at(initial, 0));
+    props = own;
+  }
   return x_chart_custom(props, hooks, describe_pies(props), draw_pies,
                         "MuiChartsWrapper-root MuiPieChart-wrapper", pie_legend, 1);
 }

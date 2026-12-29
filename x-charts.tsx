@@ -230,7 +230,14 @@ export interface ChartsLegendProps {
   className?: string;
   classes?: Partial<
     Record<
-      "root" | "horizontal" | "vertical" | "item" | "series" | "mark" | "label",
+      | "root"
+      | "horizontal"
+      | "vertical"
+      | "item"
+      | "series"
+      | "mark"
+      | "label"
+      | "hidden",
       string
     >
   >;
@@ -403,7 +410,16 @@ interface PieArcOverride {
   arcLabelRadius?: number;
 }
 
+interface PieDatum extends PieItem {
+  index: number;
+  hidden: boolean;
+  startAngle: number;
+  endAngle: number;
+  padAngle: number;
+}
+
 export interface PieSeries {
+  sortingValues?: "asc" | "desc" | "none" | ((a: number, b: number) => number);
   highlighted?: PieArcOverride;
   faded?: PieArcOverride;
   highlightScope?: HighlightScope;
@@ -425,8 +441,10 @@ export interface PieSeries {
     | "label"
     | "value"
     | "formattedValue"
-    | ((item: PieItem) => string | null | undefined);
-  valueFormatter?: (item: PieItem, context: { dataIndex: number }) => string;
+    | ((
+        item: PieDatum & { dataIndex: number; formattedValue: string }
+      ) => string | null | undefined);
+  valueFormatter?: (item: PieDatum, context: { dataIndex: number }) => string;
   color?: string;
   cx?: number | string;
   cy?: number | string;
@@ -438,17 +456,21 @@ export interface PieItemIdentifier {
   dataIndex: number;
 }
 
+interface PieVisibility {
+  type?: "pie";
+  seriesId: SeriesId;
+  dataIndex?: number;
+}
+
 export interface PieChartProps extends CommonChartProps {
+  hiddenItems?: readonly PieVisibility[];
+  initialHiddenItems?: readonly PieVisibility[];
   onItemClick?: (
     event: ClickEvent,
     item: PieItemIdentifier,
-    slice: PieItem & {
+    slice: PieDatum & {
       dataIndex: number;
       formattedValue: string;
-      startAngle: number;
-      endAngle: number;
-      padAngle: number;
-      index: number;
     }
   ) => void;
   series: readonly PieSeries[];

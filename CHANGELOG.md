@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Sort pie slices, hide individual rows and draw formatted pie labels faster.
 - Highlight selected chart items or series, customize faded pie slices and build large bar charts faster.
 - Handle line and area clicks, select radar metrics inside overlapping polygons and reuse filled line outlines.
 - Customize axis classes, lines, ticks and labels, offset composed axes and draw dense tick labels faster.

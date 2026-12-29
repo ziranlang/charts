@@ -124,7 +124,7 @@ static zx_value scatter_legend(zx_value props) {
            x_legend_entry(
                props, x_series_id(series, i), zxv_undefined(), u_length(items), label,
                x_or(chart_get(series, "labelMarkType"), zxv_string("circle")), color,
-               class_name));
+               class_name, 0));
   }
   return x_legend_list(props, items, 0);
 }
