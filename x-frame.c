@@ -2115,9 +2115,71 @@ static zx_value process_series(zx_value props, zx_value kind) {
   return own;
 }
 
+/* Track the pointer separately from the selected mark. A pointer may move
+ * within a mark, and a brush can hide the tooltip without losing selection. */
+enum { POINTER_MOVE, POINTER_LEAVE, POINTER_DOWN, POINTER_UP, POINTER_CANCEL };
+
+static zx_value chart_pointer(zx_value self, zx_value args) {
+  zx_value props = u_at(self, 0), event = u_at(args, 0), previous = u_at(self, 1),
+           state = u_at(self, 2), last = u_at(state, 0);
+  int action = (int)u_at_number(self, 3);
+  zx_value result =
+      u_is_function(previous) ? zxv_call1(previous, event) : zxv_undefined();
+  if (action == POINTER_LEAVE || action == POINTER_CANCEL) {
+    zxv_call1(u_at(state, 1), zxv_null());
+    return result;
+  }
+  zx_value box = chart_bounds(u_at(self, 4));
+  double x = u_num(event, "clientX") - x_number(box, "x", 0),
+         y = u_num(event, "clientY") - x_number(box, "y", 0);
+  int held = zxv_truth(chart_get(last, "held")),
+      dragging = zxv_truth(chart_get(last, "dragging"));
+  if (action == POINTER_UP && dragging && u_is(u_at(self, 5), "scatter") &&
+      u_is_function(chart_get(props, "__setItemHover"))) {
+    x_hover_change(props, zxv_null());
+  }
+  int down = action == POINTER_DOWN || (action == POINTER_MOVE && held);
+  int drag = action == POINTER_MOVE && held &&
+             (dragging || x != u_num(last, "x") || y != u_num(last, "y"));
+  zxv_call1(u_at(state, 1),
+            zxv_record("x", zxv_number(x), "y", zxv_number(y), "held",
+                       zxv_boolean(down), "dragging", zxv_boolean(drag)));
+  return result;
+}
+
+static void pointer_events(zx_value props, zx_value layers, zx_value state, zx_value id,
+                           zx_value kind, int brush) {
+  if (!chart_count(layers)) {
+    return;
+  }
+  zx_value svg = u_at(layers, 0);
+  const char *names[] = {"onPointerMove", "onPointerLeave", "onPointerDown",
+                         "onPointerUp", "onPointerCancel"};
+  for (int i = 0; i < (brush ? 5 : 2); i++) {
+    zx_value previous = chart_get(u_get(svg, "props"), names[i]);
+    if (!brush && !u_is_function(previous)) {
+      continue;
+    }
+    u_attr(svg, names[i],
+           zxv_bind(chart_pointer,
+                    zxv_list(props, previous, state, zxv_number(i), id, kind)));
+  }
+}
+
 zx_value x_chart_custom(zx_value props, zx_value hooks, zx_value kind, XDraw draw,
                         const char *root, XLegend default_legend, int pie) {
   props = process_series(x_palette(props), kind);
+  zx_value pointer = zxv_call1(u_get(hooks, "state"), zxv_null()),
+           config = chart_get(props, "brushConfig");
+  int brush = zxv_truth(chart_get(config, "enabled")),
+      dragging = brush && zxv_truth(chart_get(u_at(pointer, 0), "dragging"));
+  if (dragging &&
+      zxv_truth(x_or(chart_get(config, "preventHighlight"), zxv_boolean(1)))) {
+    zx_value own = zxv_object();
+    copy_fields(own, props);
+    u_set(own, "highlightedAxis", zxv_null());
+    props = own;
+  }
   zx_value own_id = zxv_call0(u_get(hooks, "id"));
   zx_value id = x_or(chart_get(props, "id"), own_id);
   zx_value size = zxv_call1(u_get(hooks, "state"), zxv_null());
@@ -2157,7 +2219,13 @@ zx_value x_chart_custom(zx_value props, zx_value hooks, zx_value kind, XDraw dra
     u_push(u_get(u_at(layers, 0), "children"), indicator);
   }
   chart_keyboard(props, state, kind, id, layers, focus);
-  zx_value tooltip = x_tooltip(props, kind, chart_get(focus, "tipSlice"));
+  if (brush) {
+    pointer_events(props, layers, pointer, id, kind, brush);
+  }
+  zx_value tooltip =
+      dragging && zxv_truth(x_or(chart_get(config, "preventTooltip"), zxv_boolean(1)))
+          ? zxv_undefined()
+          : x_tooltip(props, kind, chart_get(focus, "tipSlice"));
   if (!x_missing(tooltip)) {
     u_push(layers, tooltip);
   }

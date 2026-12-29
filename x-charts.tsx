@@ -401,6 +401,11 @@ export interface AxisInteraction {
 }
 
 interface AxisHighlights {
+  brushConfig?: {
+    enabled?: boolean;
+    preventHighlight?: boolean;
+    preventTooltip?: boolean;
+  };
   tooltipAxis?: readonly AxisInteraction[];
   disableAxisListener?: boolean;
   onAxisClick?: (

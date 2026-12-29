@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Respect brush settings for tooltips and axis highlights during drags.
 - Batch bars and scatter points into SVG paths while retaining individual hit targets.
 - Group adjacent categories on either axis and center ordinal date ticks on year changes.
 - Apply custom series processors to charts and initialize radar API refs.
