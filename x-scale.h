@@ -37,6 +37,8 @@ XScale x_band(zx_value values, double from, double to, double gap, int backwards
 XScale x_points(zx_value values, double from, double to, int backwards);
 double x_place(XScale scale, double value);
 double x_band_place(XScale scale, zx_value value);
+/* The caller already checked the row against the axis data. */
+double x_category_row(const XScale *scale, zx_value data, size_t row);
 void x_nice(double *low, double *high, double count);
 void x_log_nice(double *low, double *high);
 XTicks x_log_ticks(double low, double high, double count);

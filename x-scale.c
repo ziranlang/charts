@@ -81,6 +81,34 @@ static zx_value category_key(zx_value value) {
   return zxv_concat(zxv_string(zxv_is_string(value) ? "s" : "v"), zxv_to_string(value));
 }
 
+/* Ordinal maps and irregular categories share first-occurrence indexing. */
+static void index_categories(XScale *scale, zx_value values) {
+  scale->values = zxv_array();
+  scale->places = zxv_object();
+  for (size_t i = 0; i < chart_count(values); i++) {
+    zx_value value = u_at(values, i), key = category_key(value);
+    if (u_is_undefined(zxv_get(scale->places, key))) {
+      zxv_set(scale->places, key, zxv_number(u_length(scale->values)));
+      u_push(scale->values, value);
+    }
+  }
+}
+
+/* Default chart axes use row numbers. No string keys or lookup table are
+ * needed when every row is its own unique position. */
+static void categories(XScale *scale, zx_value values) {
+  const size_t count = chart_count(values);
+  for (size_t i = 0; i < count; i++) {
+    zx_value value = u_at(values, i);
+    if (!zxv_is_number(value) || zxv_as_number(value) != (double)i) {
+      index_categories(scale, values);
+      return;
+    }
+  }
+  scale->values = values;
+  scale->places = zxv_undefined();
+}
+
 #include "x-interpolate.h"
 
 XMap x_map(zx_value config, zx_value data, int sizes, zx_value axis) {
@@ -112,7 +140,9 @@ XMap x_map(zx_value config, zx_value data, int sizes, zx_value axis) {
     }
     map.indexed = !zxv_is_array(domain);
     if (!map.indexed) {
-      map.places = x_band(domain, 0, 1, 0, 0).places;
+      XScale scale = {0};
+      index_categories(&scale, domain);
+      map.places = scale.places;
     }
   } else {
     map.thresholds = chart_get(config, "thresholds");
@@ -167,15 +197,7 @@ XScale x_band(zx_value values, double from, double to, double gap, int backwards
   scale.band = 1;
   scale.from = from;
   scale.to = to;
-  scale.values = zxv_array();
-  scale.places = zxv_object();
-  for (size_t i = 0; i < chart_count(values); i++) {
-    zx_value value = u_at(values, i), key = category_key(value);
-    if (u_is_undefined(zxv_get(scale.places, key))) {
-      zxv_set(scale.places, key, zxv_number(u_length(scale.values)));
-      u_push(scale.values, value);
-    }
-  }
+  categories(&scale, values);
   const double count = (double)u_length(scale.values);
   const double low = chart_min(from, to), size = fabs(to - from);
   /* A level category axis names its first one at the far end, like the original. */
@@ -195,15 +217,7 @@ XScale x_points(zx_value values, double from, double to, int backwards) {
   XScale scale = {0};
   scale.from = from;
   scale.to = to;
-  scale.values = zxv_array();
-  scale.places = zxv_object();
-  for (size_t i = 0; i < chart_count(values); i++) {
-    zx_value value = u_at(values, i), key = category_key(value);
-    if (u_is_undefined(zxv_get(scale.places, key))) {
-      zxv_set(scale.places, key, zxv_number(u_length(scale.values)));
-      u_push(scale.values, value);
-    }
-  }
+  categories(&scale, values);
   const double count = (double)u_length(scale.values);
   scale.backwards = backwards;
   scale.first = count == 1 ? (from + to) / 2 : from;
@@ -211,15 +225,38 @@ XScale x_points(zx_value values, double from, double to, int backwards) {
   return scale;
 }
 
-double x_band_place(XScale scale, zx_value value) {
-  zx_value place = zxv_get(scale.places, category_key(value));
-  if (u_is_undefined(place)) {
-    return 0.0 / 0.0;
+static double category_position(const XScale *scale, double index) {
+  if (scale->backwards) {
+    index = (double)u_length(scale->values) - 1 - index;
   }
-  const double index = u_value_number(place);
-  return scale.first +
-         scale.step *
-             (scale.backwards ? (double)u_length(scale.values) - 1 - index : index);
+  return scale->first + scale->step * index;
+}
+
+double x_category_row(const XScale *scale, zx_value data, size_t row) {
+  if (u_is_undefined(scale->places)) {
+    return category_position(scale, (double)row);
+  }
+  return x_band_place(*scale, u_at(data, row));
+}
+
+double x_band_place(XScale scale, zx_value value) {
+  double index;
+  if (u_is_undefined(scale.places)) {
+    if (!zxv_is_number(value)) {
+      return 0.0 / 0.0;
+    }
+    index = zxv_as_number(value);
+    if (!(index >= 0 && index < u_length(scale.values) && floor(index) == index)) {
+      return 0.0 / 0.0;
+    }
+  } else {
+    zx_value place = zxv_get(scale.places, category_key(value));
+    if (u_is_undefined(place)) {
+      return 0.0 / 0.0;
+    }
+    index = u_value_number(place);
+  }
+  return category_position(&scale, index);
 }
 
 /* Keep bounds in data units until placement so formatters and baselines

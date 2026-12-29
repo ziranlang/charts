@@ -147,7 +147,7 @@ static int place(XFrame *frame, XStacks *stacks, XSeries *series, size_t index,
   }
   const double from = x_place(values->scale, bar->start);
   const double to = x_place(values->scale, bar->end);
-  const double band = x_band_place(names->scale, u_at(names->data, index));
+  const double band = x_category_row(&names->scale, names->data, index);
   if (!u_is_finite(from) || !u_is_finite(to) || band != band) {
     return 0;
   }

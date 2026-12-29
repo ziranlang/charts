@@ -4,7 +4,7 @@
 
 - Skip bars outside the plot and compute rounded stack bounds once per category.
 - Map chart colors and bubble sizes by category, threshold or continuous value, with gradient lines and areas.
-- Build dense scatter plots faster by formatting marker transforms directly.
+- Build dense scatter plots and row-number axes faster.
 - Map scatter datasets to points, color individual chart marks and adjust gaps between axes.
 - Show loading and empty overlays on pie and radar charts, localize supported overlays and hide labels on narrow pie slices.
 - Customize X Charts toolbars, legends and SVG children. Handle clicks on line and radar marks, scatter points and pie slices.

@@ -16,15 +16,11 @@ static double level_place(XAxis *axis, size_t index) {
   if (index >= chart_count(axis->data)) {
     return 0.0 / 0.0;
   }
+  if (axis->band || axis->point) {
+    const double at = x_category_row(&axis->scale, axis->data, index);
+    return axis->band ? at + axis->scale.bandwidth / 2 : at;
+  }
   zx_value value = u_at(axis->data, index);
-  double at;
-  if (axis->band) {
-    at = x_band_place(axis->scale, value);
-    return at == at ? at + axis->scale.bandwidth / 2 : at;
-  }
-  if (axis->point) {
-    return x_band_place(axis->scale, value);
-  }
   if (!zxv_is_number(value)) {
     return 0.0 / 0.0;
   }
