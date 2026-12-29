@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Skip bars outside the plot and compute rounded stack bounds once per category.
 - Map chart colors and bubble sizes by category, threshold or continuous value, with gradient lines and areas.
 - Build dense scatter plots faster by formatting marker transforms directly.
 - Map scatter datasets to points, color individual chart marks and adjust gaps between axes.

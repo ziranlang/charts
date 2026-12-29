@@ -183,7 +183,8 @@ static int place(XFrame *frame, XStacks *stacks, XSeries *series, size_t index,
   if (values->backwards) {
     bar->way = -bar->way;
   }
-  return 1;
+  return bar->x <= frame->right && bar->x + bar->width >= frame->left &&
+         bar->y <= frame->bottom && bar->y + bar->height >= frame->top;
 }
 
 /* Round ends. */
@@ -192,7 +193,7 @@ typedef struct XPoint {
   double x, y;
 } XPoint;
 
-enum { ARC = 8, OUTLINE = 4 * (ARC + 1) + 8 };
+enum { ARC = 48, OUTLINE = 4 * (ARC + 1) + 8 };
 
 /* The outline of a box, with a radius for each corner from the top left on. */
 static size_t rounded_box(const double box[4], const double radius[4], XPoint *points) {
@@ -207,8 +208,10 @@ static size_t rounded_box(const double box[4], const double radius[4], XPoint *p
     }
     const double cx = x[corner] + (corner == 0 || corner == 3 ? r : -r);
     const double cy = y[corner] + (corner < 2 ? r : -r);
-    for (int step = 0; step <= ARC; step++) {
-      const double turn = M_PI * (1 + corner * 0.5 + step * 0.5 / ARC);
+    /* Keep the chord error below 1/32 pixel for typical chart radii. */
+    const int steps = (int)fmin(ARC, fmax(8, ceil(M_PI * sqrt(r))));
+    for (int step = 0; step <= steps; step++) {
+      const double turn = M_PI * (1 + corner * 0.5 + step * 0.5 / steps);
       points[count++] = (XPoint){cx + r * cos(turn), cy + r * sin(turn)};
     }
   }
@@ -238,22 +241,29 @@ static size_t cut(XPoint *points, size_t count, int upright, double at, int abov
   return used;
 }
 
-/* The part of a bar inside the round outline of its stack, which BARS holds. */
-static zx_value round_bar(XBar bar, const XBar *bars, size_t count, int level,
-                          double radius) {
-  double box[] = {bar.x, bar.y, bar.x + bar.width, bar.y + bar.height};
-  int ways = 0;
-  for (size_t i = 0; i < count; i++) {
-    const XBar other = bars[i];
-    if (other.index != bar.index || other.series->group != bar.series->group) {
-      continue;
-    }
-    box[0] = fmin(box[0], other.x);
-    box[1] = fmin(box[1], other.y);
-    box[2] = fmax(box[2], other.x + other.width);
-    box[3] = fmax(box[3], other.y + other.height);
-    ways |= other.way > 0 ? 1 : other.way < 0 ? 2 : 0;
+/* Each category has one outline per stack. Keep the original bounds of
+ * intersecting segments so the plot edge cuts through a rounded end. */
+typedef struct XBarMask {
+  double left, top, right, bottom;
+  int ways, initialized;
+} XBarMask;
+
+static void include_bar(XBarMask *mask, const XBar *bar) {
+  const double right = bar->x + bar->width, bottom = bar->y + bar->height;
+  if (!mask->initialized) {
+    *mask = (XBarMask){bar->x, bar->y, right, bottom, 0, 1};
+  } else {
+    mask->left = fmin(mask->left, bar->x);
+    mask->top = fmin(mask->top, bar->y);
+    mask->right = fmax(mask->right, right);
+    mask->bottom = fmax(mask->bottom, bottom);
   }
+  mask->ways |= bar->way > 0 ? 1 : bar->way < 0 ? 2 : 0;
+}
+
+static zx_value round_bar(XBar bar, const XBarMask *mask, int level, double radius) {
+  double box[] = {mask->left, mask->top, mask->right, mask->bottom};
+  const int ways = mask->ways;
   double r = fmin(radius, (level ? box[3] - box[1] : box[2] - box[0]) / 2);
   if (ways == 3) {
     r = fmin(r, (level ? box[2] - box[0] : box[3] - box[1]) / 2);
@@ -291,9 +301,8 @@ static zx_value clicked(zx_value self, zx_value args) {
 }
 
 /* A bar, cut at the edges of the plot. */
-static zx_value draw_bar(XFrame *frame, XBar bar, const XBar *bars, size_t count,
+static zx_value draw_bar(XFrame *frame, XBar bar, const XBarMask *mask, double radius,
                          int level, zx_value color, zx_value color_class) {
-  const double radius = x_number(frame->props, "borderRadius", 0);
   zx_value props = zxv_object();
   const double left = fmax(bar.x, frame->left), top = fmax(bar.y, frame->top);
   const double right = fmin(bar.x + bar.width, frame->right);
@@ -305,7 +314,7 @@ static zx_value draw_bar(XFrame *frame, XBar bar, const XBar *bars, size_t count
     bar.height = fmax(0, bottom - top);
     bar.x = left;
     bar.y = top;
-    u_set(props, "d", round_bar(bar, bars, count, level, radius));
+    u_set(props, "d", round_bar(bar, mask, level, radius));
     tag = "path";
   } else {
     /* Nothing is cut from most bars, whose numbers stay as they were counted. */
@@ -405,12 +414,25 @@ int x_layout(zx_value props) {
 /* The bars of a chart, grouped by their stacks, for the chart and the plot. */
 zx_value x_draw_bars(XFrame *frame, XStacks *stacks, int level) {
   XBar *bars = chart_allocate(stacks->count * stacks->length, sizeof *bars);
+  const double radius = x_number(frame->props, "borderRadius", 0);
+  XBarMask *masks = radius > 0
+                        ? chart_allocate(stacks->groups * stacks->length, sizeof *masks)
+                        : NULL;
+  size_t *starts = chart_allocate(stacks->count + 1, sizeof *starts);
   size_t count = 0;
   for (size_t i = 0; i < stacks->count; i++) {
-    for (size_t j = 0; j < stacks->series[i].count; j++) {
-      count += (size_t)place(frame, stacks, &stacks->series[i], j, level, &bars[count]);
+    XSeries *series = &stacks->series[i];
+    starts[i] = count;
+    for (size_t j = 0; j < series->count; j++) {
+      if (place(frame, stacks, series, j, level, &bars[count])) {
+        if (masks) {
+          include_bar(&masks[series->group * stacks->length + j], &bars[count]);
+        }
+        count++;
+      }
     }
   }
+  starts[stacks->count] = count;
   zx_value groups = zxv_array(), labels = zxv_array();
   size_t group = 0, at = 0;
   XSeries *series;
@@ -424,13 +446,11 @@ zx_value x_draw_bars(XFrame *frame, XStacks *stacks, int level) {
       color_class = zxv_string("");
     }
     const int labelled = zxv_truth(chart_get(series->config, "barLabel"));
-    for (size_t i = 0; i < count; i++) {
-      if (bars[i].series != series) {
-        continue;
-      }
+    for (size_t i = starts[series->index]; i < starts[series->index + 1]; i++) {
       size_t row = bars[i].index;
       zx_value fill = x_axis_color(values, names, series->data, row, getter, color);
-      u_push(nodes, draw_bar(frame, bars[i], bars, count, level, fill, color_class));
+      const XBarMask *mask = masks ? &masks[group * stacks->length + row] : NULL;
+      u_push(nodes, draw_bar(frame, bars[i], mask, radius, level, fill, color_class));
       zx_value text = labelled ? draw_label(bars[i], level) : zxv_undefined();
       if (!u_is_undefined(text)) {
         u_push(texts, text);
@@ -441,6 +461,8 @@ zx_value x_draw_bars(XFrame *frame, XStacks *stacks, int level) {
       u_push(labels, series_group(series, "MuiBarChart-seriesLabels", texts));
     }
   }
+  free(starts);
+  free(masks);
   free(bars);
   for (size_t i = 0; i < u_length(labels); i++) {
     u_push(groups, u_at(labels, i));
