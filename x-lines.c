@@ -710,6 +710,7 @@ static zx_value area_plot(XFrame *frame, XStacks *stacks, XPlots *plots) {
       }
       u_set(drawn, "data-series", series->id);
       u_set(drawn, "d", chart_finish(&path.svg));
+      x_emphasis_attrs(drawn, x_emphasis(&frame->highlight, i, -1), 0.3, 140);
       path_click(drawn, frame, names, series->id, plots, path.runs, 1);
       u_set(drawn, "data-series-id", series->id);
       u_set(drawn, "className", zxv_string("MuiLineChart-area"));
@@ -755,6 +756,7 @@ static zx_value line_plot(XFrame *frame, XStacks *stacks, XPlots *plots) {
                    zxv_string("round"), "fill", zxv_string("none"));
     u_set(drawn, "data-series", series->id);
     u_set(drawn, "d", stroke);
+    x_emphasis_attrs(drawn, x_emphasis(&frame->highlight, i, -1), 0.3, 120);
     path_click(drawn, frame, names, series->id, plots, path.runs, 0);
     u_set(drawn, "data-series-id", series->id);
     u_set(drawn, "className", zxv_string("MuiLineChart-line"));
@@ -809,6 +811,7 @@ static zx_value mark_plot(XFrame *frame, XStacks *stacks) {
     XRun run;
     points_of(series, frame, names, values, 0, &run);
     zx_value getter = chart_get(series->config, "colorGetter");
+    int state = x_emphasis(&frame->highlight, i, -1);
     zx_value click = chart_get(frame->props, "onMarkClick");
     zx_value marks = zxv_array();
     for (size_t j = 0; j < run.count; j++) {
@@ -843,10 +846,11 @@ static zx_value mark_plot(XFrame *frame, XStacks *stacks) {
       if (u_is_function(click)) {
         x_item_click(mark, click, "line", series->id, row);
       }
-      mark = u_element(zxv_string(round ? "circle" : "path"), mark, zxv_array());
+      x_emphasis_attrs(mark, state, 1, 0);
       u_set(mark, "data-series-id", series->id);
       u_set(mark, "data-series", series->id);
       u_set(mark, "data-index", zxv_number(run.rows[j]));
+      mark = u_element(zxv_string(round ? "circle" : "path"), mark, zxv_array());
       u_push(marks, mark);
     }
     run_free(&run);
@@ -1021,6 +1025,7 @@ static zx_value draw_lines(zx_value self, zx_value args) {
   }
   x_measure_lines(&stacks, &frame);
   x_scales(&frame);
+  frame.highlight = x_highlight(props, "line");
   int empty = 1, has_areas = 0;
   for (size_t i = 0; i < stacks.count; i++) {
     if (x_is_line(stacks.series[i].config)) {

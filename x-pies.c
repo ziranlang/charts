@@ -122,7 +122,7 @@ static void write_arc(ChartText *path, double start, double end, double inner,
     chart_append(path, "Z");
     return;
   }
-  const int wide = span > M_PI;
+  const int wide = span >= M_PI;
   chart_append(path, "M");
   write_point(path, outer, start);
   chart_append(path, "A");
@@ -260,13 +260,14 @@ static zx_value click_slice(zx_value self, zx_value args) {
     zx_value ring = u_at(rings, i - 1);
     const double dx = x - u_num(ring, "cx"), dy = y - u_num(ring, "cy");
     const double distance = sqrt(dx * dx + dy * dy);
-    if (distance < u_num(ring, "inner") || distance > u_num(ring, "outer")) {
-      continue;
-    }
     const double angle = atan2(dx, -dy);
     zx_value slices = u_get(ring, "slices");
     for (size_t j = u_length(slices); j > 0; j--) {
       zx_value slice = u_at(slices, j - 1);
+      if (distance < u_num(slice, "innerRadius") ||
+          distance > u_num(slice, "outerRadius")) {
+        continue;
+      }
       const double pad = u_num(slice, "padAngle") / 2;
       const double start = u_num(slice, "startAngle") + pad;
       const double span = u_num(slice, "endAngle") - pad - start;
@@ -303,6 +304,7 @@ static zx_value draw_pies(zx_value self, zx_value args) {
   const double turn = M_PI / 180;
   zx_value click = chart_get(props, "onItemClick");
   zx_value rings = u_is_function(click) ? zxv_array() : zxv_undefined();
+  XHighlight highlight = x_highlight(props, "pie");
   zx_value all_series = chart_get(props, "series"), roots = zxv_array(),
            names = zxv_array();
   for (size_t i = 0; i < chart_count(all_series); i++) {
@@ -338,8 +340,7 @@ static zx_value draw_pies(zx_value self, zx_value args) {
     if (u_is_function(click)) {
       slices = zxv_array();
       u_push(rings, zxv_record("id", series_id, "cx", zxv_number(cx), "cy",
-                               zxv_number(cy), "inner", zxv_number(inner), "outer",
-                               zxv_number(outer), "slices", slices));
+                               zxv_number(cy), "slices", slices));
     }
     zx_value label = chart_get(series, "arcLabel");
     const int processed =
@@ -352,12 +353,23 @@ static zx_value draw_pies(zx_value self, zx_value args) {
       const double value = slice_value(item);
       const double to = at + value * share + pad;
       ChartText path = {zxv_undefined(), 0};
-      write_arc(&path, at + pad / 2, to - pad / 2, inner, outer);
+      const int state = x_emphasis(&highlight, i, j);
+      double inside = inner, outside = outer;
       zx_value fill = slice_color(props, series, item, j);
+      if (state != X_NORMAL) {
+        zx_value own = chart_get(series, state == X_FADE ? "faded" : "highlighted");
+        double extra = x_number(own, "additionalRadius",
+                                state == X_FADE && x_missing(own) ? -5 : 0);
+        inside = fmax(0, x_number(own, "innerRadius", inner));
+        outside = fmax(0, x_number(own, "outerRadius", outer + extra));
+        fill = x_or(chart_get(own, "color"), fill);
+      }
+      write_arc(&path, at + pad / 2, to - pad / 2, inside, outside);
       zx_value drawn =
           zxv_record("cursor", zxv_string("unset"), "fill", fill, "filter",
                      zxv_string("none"), "stroke", zxv_string("#fff"), "stroke-width",
                      zxv_number(1), "stroke-linejoin", zxv_string("round"));
+      x_emphasis_attrs(drawn, state, 0.3, 120);
       u_set(drawn, "className", zxv_string("MuiPieChart-arc"));
       u_set(drawn, "data-index", zxv_number(j));
       u_set(drawn, "d", chart_finish(&path));
@@ -365,14 +377,19 @@ static zx_value draw_pies(zx_value self, zx_value args) {
         item = slice_detail(series, series_id, item, j, fill, at, to, pad);
       }
       if (u_is_function(click)) {
+        u_number(item, "innerRadius", inside);
+        u_number(item, "outerRadius", outside);
+        u_set(item, "isHighlighted", zxv_boolean(state == X_HIGHLIGHT));
+        u_set(item, "isFaded", zxv_boolean(state == X_FADE));
         u_push(slices, item);
         u_set(drawn, "cursor", zxv_string("pointer"));
       }
       u_push(arcs, u_element(zxv_string("path"), drawn, zxv_array()));
-      /* The label of the slice, on the middle of its own angle. */
+      /* PiePlot keeps the series label radius even when a slice changes size. */
       const double middle = (at + to) / 2;
       zx_value text = zxv_record("x", zxv_number(label_at * sin(middle)), "y",
                                  zxv_number(-label_at * cos(middle)));
+      x_emphasis_attrs(text, state, 1, 0);
       u_set(text, "className", zxv_string("MuiPieChart-arcLabel"));
       u_set(text, "text-anchor", zxv_string("middle"));
       u_set(text, "dominant-baseline", zxv_string("middle"));

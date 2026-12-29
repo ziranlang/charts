@@ -19,7 +19,20 @@ typedef struct XAxis {
   XMap colors;
 } XAxis;
 
+enum { X_NORMAL, X_HIGHLIGHT, X_FADE };
+
+typedef struct XHighlight {
+  size_t series;
+  double row;
+  int whole, item, global, local;
+} XHighlight;
+
+XHighlight x_highlight(zx_value props, const char *type);
+int x_emphasis(const XHighlight *scope, size_t series, double row);
+void x_emphasis_attrs(zx_value props, int state, double opacity, int brightness);
+
 typedef struct XFrame {
+  XHighlight highlight;
   zx_value props, id;
   double width, height;
   double left, top, right, bottom; /* The edges of the plot. */

@@ -19,6 +19,71 @@ double x_number(zx_value props, const char *name, double otherwise) {
   return zxv_is_number(value) ? zxv_as_number(value) : otherwise;
 }
 
+/* The selected series owns the scope, including how other series fade. Resolve
+ * it once per draw so each mark only compares its series and source row. */
+XHighlight x_highlight(zx_value props, const char *type) {
+  XHighlight result = {0};
+  zx_value item = chart_get(props, "highlightedItem"), kind = chart_get(item, "type");
+  if (x_missing(item) || (!x_missing(kind) && !u_is(kind, type))) {
+    return result;
+  }
+  zx_value series = chart_get(props, "series"), id = chart_get(item, "seriesId");
+  for (size_t i = 0; i < chart_count(series); i++) {
+    zx_value config = u_at(series, i);
+    if (!zxv_equal(id, x_series_id(config, i))) {
+      continue;
+    }
+    zx_value scope = chart_get(config, "highlightScope");
+    result.series = i;
+    result.row = x_number(item, "dataIndex", -1);
+    if (x_missing(scope) && !strcmp(type, "radar") &&
+        u_is(chart_get(props, "highlight"), "series")) {
+      result.whole = result.global = 1;
+    } else {
+      zx_value highlight = chart_get(scope, "highlight"),
+               fade = chart_get(scope, "fade");
+      result.whole = u_is(highlight, "series");
+      result.item = u_is(highlight, "item");
+      result.global = u_is(fade, "global");
+      result.local = u_is(fade, "series");
+    }
+    break;
+  }
+  return result;
+}
+
+int x_emphasis(const XHighlight *scope, size_t series, double row) {
+  if (series == scope->series) {
+    if (scope->whole || (scope->item && row == scope->row)) {
+      return X_HIGHLIGHT;
+    }
+    if (row == scope->row) {
+      return X_NORMAL;
+    }
+    if (scope->local) {
+      return X_FADE;
+    }
+  }
+  return scope->global ? X_FADE : X_NORMAL;
+}
+
+void x_emphasis_attrs(zx_value props, int state, double opacity, int brightness) {
+  if (state == X_HIGHLIGHT) {
+    u_set(props, "data-highlighted", zxv_string("true"));
+    if (brightness) {
+      u_set(props, "filter",
+            zxv_string(brightness == 140 ? "brightness(140%)" : "brightness(120%)"));
+    }
+  } else if (state == X_FADE) {
+    u_set(props, "data-faded", zxv_string("true"));
+    if (opacity < 1) {
+      /* The portable SVG renderer takes alpha per paint. */
+      u_number(props, "fill-opacity", opacity);
+      u_number(props, "stroke-opacity", opacity);
+    }
+  }
+}
+
 /* The data of a series or an axis: its own, or a column of the dataset. */
 zx_value x_dataset(zx_value dataset, zx_value config) {
   zx_value data = chart_get(config, "data"), key = chart_get(config, "dataKey");

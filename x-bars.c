@@ -32,13 +32,18 @@ static double baseline(zx_value given, int stacked, double low, double high) {
 }
 
 /* Where a bar starts and ends. Fails for one that the baseline hides. */
-static int extent(XSeries *series, zx_value given, size_t index, double low,
-                  double high, double *from, double *to) {
+static int extent(XSeries *series, size_t index, int stacked, double cut, double *from,
+                  double *to, double *observed) {
   double value;
   const int there = x_value(series, index, &value);
+  if (observed) {
+    if (!there) {
+      return 0;
+    }
+    *observed = value;
+  }
   const double under = fmin(series->start[index], series->end[index]);
   const double over = fmax(series->start[index], series->end[index]);
-  const int stacked = !x_missing(series->stack);
   if (!stacked) {
     const double start = there && value < 0 ? over : under;
     const double end = start == under ? over : under;
@@ -47,13 +52,12 @@ static int extent(XSeries *series, zx_value given, size_t index, double low,
       *to = end;
       return 1;
     }
-    *from = baseline(given, 0, low, high);
+    *from = cut;
     *to = there ? end : *from;
     return 1;
   }
   const int up = there ? value >= 0 : under >= 0;
   const double start = up ? under : over, end = up ? over : under;
-  const double cut = baseline(given, 1, low, high);
   const int finite = u_is_finite(cut);
   const int cuts_up = finite ? cut > 0 : cut < 0;
   *from = start;
@@ -102,12 +106,14 @@ void x_measure_bars(XStacks *stacks, XFrame *frame, int level) {
     if (values->logarithmic && x_missing(given)) {
       values->log_bar_base = 1;
     }
+    const int stacked = !x_missing(series->stack);
+    const double cut = baseline(given, stacked, -CHART_INFINITY, CHART_INFINITY);
     int long_one = 0;
     for (size_t j = 0; j < series->count; j++) {
       double from, to;
       /* A baseline at an end of the axis, which `min` and `max` give while the domain
        * is still unknown, leaves its own end out and takes its value alone. */
-      if (extent(series, given, j, -CHART_INFINITY, CHART_INFINITY, &from, &to)) {
+      if (extent(series, j, stacked, cut, &from, &to, NULL)) {
         if (u_is_finite(from) && u_is_finite(to)) {
           x_extend(values, fmin(from, to), fmax(from, to));
           long_one |= from != to;
@@ -128,21 +134,46 @@ void x_measure_bars(XStacks *stacks, XFrame *frame, int level) {
   }
 }
 
-/* Where the bar of a value is. */
-static int place(XFrame *frame, XStacks *stacks, XSeries *series, size_t index,
-                 int level, XBar *bar) {
+/* The category width, group offset and baseline are shared by every row. */
+typedef struct XBarLayout {
+  XAxis *names, *values;
+  size_t categories;
+  int stacked;
+  double cut, foot, least, thick, offset;
+} XBarLayout;
+
+static XBarLayout bar_layout(XFrame *frame, XStacks *stacks, XSeries *series,
+                             int level) {
   XAxis *names = level ? &frame->y[series->y] : &frame->x[series->x];
   XAxis *values = level ? &frame->x[series->x] : &frame->y[series->y];
-  double value;
-  if (index >= chart_count(names->data) || !x_value(series, index, &value)) {
-    return 0;
-  }
   zx_value given = series->baseline;
   if (values->logarithmic && x_missing(given)) {
     given = zxv_string("min");
   }
-  if (!extent(series, given, index, values->low, values->high, &bar->start,
-              &bar->end)) {
+  const int stacked = !x_missing(series->stack);
+  const double cut = baseline(given, stacked, values->low, values->high);
+  const int even = names->scale.bandwidth == names->scale.step;
+  const double gap = even ? 0 : x_number(names->config, "barGapRatio", 0.1);
+  const double count = (double)stacks->groups;
+  const double thick = names->scale.bandwidth / (count + (count - 1) * gap);
+  return (XBarLayout){names,
+                      values,
+                      chart_count(names->data),
+                      stacked,
+                      cut,
+                      floor(x_place(values->scale, cut) + 0.5),
+                      x_number(series->config, "minBarSize", 0),
+                      thick,
+                      (double)series->group * thick * (1 + gap)};
+}
+
+static int place(XFrame *frame, const XBarLayout *layout, XSeries *series, size_t index,
+                 int level, XBar *bar) {
+  XAxis *names = layout->names, *values = layout->values;
+  double value;
+  if (index >= layout->categories ||
+      !extent(series, index, layout->stacked, layout->cut, &bar->start, &bar->end,
+              &value)) {
     return 0;
   }
   const double from = x_place(values->scale, bar->start);
@@ -152,8 +183,7 @@ static int place(XFrame *frame, XStacks *stacks, XSeries *series, size_t index,
     return 0;
   }
   const double low = floor(fmin(from, to) + 0.5), high = floor(fmax(from, to) + 0.5);
-  const double least = x_number(series->config, "minBarSize", 0);
-  const double size = bar->start == bar->end ? 0 : fmax(least, high - low);
+  const double size = bar->start == bar->end ? 0 : fmax(layout->least, high - low);
   const double direction = bar->end != bar->start ? bar->end - bar->start : value;
   /* A bar with a least size grows from its foot. */
   int from_high = level ? direction < 0 : direction > 0;
@@ -161,15 +191,8 @@ static int place(XFrame *frame, XStacks *stacks, XSeries *series, size_t index,
     from_high = !from_high;
   }
   const double at = from_high ? high - size : low;
-  const int even = names->scale.bandwidth == names->scale.step;
-  const double gap = even ? 0 : x_number(names->config, "barGapRatio", 0.1);
-  const double count = (double)stacks->groups;
-  const double thick = names->scale.bandwidth / (count + (count - 1) * gap);
-  const double side = band + (double)series->group * thick * (1 + gap);
-  const double foot =
-      floor(x_place(values->scale, baseline(given, !x_missing(series->stack),
-                                            values->low, values->high)) +
-            0.5);
+  const double side = band + layout->offset;
+  const double thick = layout->thick, foot = layout->foot;
   bar->series = series;
   bar->index = index;
   bar->value = value;
@@ -298,8 +321,9 @@ static zx_value round_bar(XBar bar, const XBarMask *mask, int level, double radi
 
 /* A bar, cut at the edges of the plot. */
 static zx_value draw_bar(XFrame *frame, XBar bar, const XBarMask *mask, double radius,
-                         int level, zx_value color, zx_value color_class) {
-  zx_value props = zxv_object();
+                         int level, zx_value color, zx_value class_name, zx_value click,
+                         int state) {
+  zx_value props;
   const double left = fmax(bar.x, frame->left), top = fmax(bar.y, frame->top);
   const double right = fmin(bar.x + bar.width, frame->right);
   const double bottom = fmin(bar.y + bar.height, frame->bottom);
@@ -310,22 +334,20 @@ static zx_value draw_bar(XFrame *frame, XBar bar, const XBarMask *mask, double r
     bar.height = fmax(0, bottom - top);
     bar.x = left;
     bar.y = top;
-    u_set(props, "d", round_bar(bar, mask, level, radius));
+    props = zxv_record("d", round_bar(bar, mask, level, radius), "stroke",
+                       zxv_string("none"), "fill", color, "className", class_name);
     tag = "path";
   } else {
     /* Nothing is cut from most bars, whose numbers stay as they were counted. */
-    u_number(props, "x", left);
-    u_number(props, "y", top);
-    u_number(props, "width",
-             whole && right == bar.x + bar.width ? bar.width : fmax(0, right - left));
-    u_number(props, "height",
-             whole && bottom == bar.y + bar.height ? bar.height
-                                                   : fmax(0, bottom - top));
+    const double width =
+        whole && right == bar.x + bar.width ? bar.width : fmax(0, right - left);
+    const double height =
+        whole && bottom == bar.y + bar.height ? bar.height : fmax(0, bottom - top);
+    props = zxv_record("x", zxv_number(left), "y", zxv_number(top), "width",
+                       zxv_number(width), "height", zxv_number(height), "stroke",
+                       zxv_string("none"), "fill", color, "className", class_name);
   }
-  u_set(props, "stroke", zxv_string("none"));
-  u_set(props, "fill", color);
-  u_set(props, "className", zxv_concat(zxv_string("MuiBarChart-element"), color_class));
-  zx_value click = chart_get(frame->props, "onItemClick");
+  x_emphasis_attrs(props, state, 0.3, 120);
   if (u_is_function(click)) {
     x_item_click(props, click, "bar", bar.series->id, bar.index);
   }
@@ -406,6 +428,7 @@ int x_layout(zx_value props) {
 
 /* The bars of a chart, grouped by their stacks, for the chart and the plot. */
 zx_value x_draw_bars(XFrame *frame, XStacks *stacks, int level) {
+  XHighlight highlight = x_highlight(frame->props, "bar");
   XBar *bars = chart_allocate(stacks->count * stacks->length, sizeof *bars);
   const double radius = x_number(frame->props, "borderRadius", 0);
   XBarMask *masks = radius > 0
@@ -416,8 +439,12 @@ zx_value x_draw_bars(XFrame *frame, XStacks *stacks, int level) {
   for (size_t i = 0; i < stacks->count; i++) {
     XSeries *series = &stacks->series[i];
     starts[i] = count;
+    if (!series->count) {
+      continue;
+    }
+    const XBarLayout layout = bar_layout(frame, stacks, series, level);
     for (size_t j = 0; j < series->count; j++) {
-      if (place(frame, stacks, series, j, level, &bars[count])) {
+      if (place(frame, &layout, series, j, level, &bars[count])) {
         if (masks) {
           include_bar(&masks[series->group * stacks->length + j], &bars[count]);
         }
@@ -427,6 +454,7 @@ zx_value x_draw_bars(XFrame *frame, XStacks *stacks, int level) {
   }
   starts[stacks->count] = count;
   zx_value groups = zxv_array(), labels = zxv_array();
+  zx_value click = chart_get(frame->props, "onItemClick");
   size_t group = 0, at = 0;
   XSeries *series;
   while ((series = next_series(stacks, &group, &at))) {
@@ -435,17 +463,25 @@ zx_value x_draw_bars(XFrame *frame, XStacks *stacks, int level) {
     zx_value getter = chart_get(series->config, "colorGetter");
     XAxis *values = level ? &frame->x[series->x] : &frame->y[series->y];
     XAxis *names = level ? &frame->y[series->y] : &frame->x[series->x];
-    if (u_is_function(getter) || values->colors.count || names->colors.count) {
-      color_class = zxv_string("");
+    const int mapped =
+        u_is_function(getter) || values->colors.count || names->colors.count;
+    zx_value class_name = zxv_string("MuiBarChart-element");
+    if (!mapped) {
+      class_name = zxv_concat(class_name, color_class);
     }
     const int labelled = zxv_truth(chart_get(series->config, "barLabel"));
     for (size_t i = starts[series->index]; i < starts[series->index + 1]; i++) {
       size_t row = bars[i].index;
-      zx_value fill = x_axis_color(values, names, series->data, row, getter, color);
+      zx_value fill =
+          mapped ? x_axis_color(values, names, series->data, row, getter, color)
+                 : color;
       const XBarMask *mask = masks ? &masks[group * stacks->length + row] : NULL;
-      u_push(nodes, draw_bar(frame, bars[i], mask, radius, level, fill, color_class));
+      int state = x_emphasis(&highlight, series->index, row);
+      u_push(nodes, draw_bar(frame, bars[i], mask, radius, level, fill, class_name,
+                             click, state));
       zx_value text = labelled ? draw_label(bars[i], level) : zxv_undefined();
       if (!u_is_undefined(text)) {
+        x_emphasis_attrs(u_get(text, "props"), state, 0.3, 0);
         u_push(texts, text);
       }
     }

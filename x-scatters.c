@@ -210,6 +210,7 @@ static zx_value draw_scatters(zx_value self, zx_value args) {
     axis->sizes = x_map(chart_get(config, "sizeMap"), axis->data, 1, config);
   }
   int empty = 1;
+  XHighlight highlight = x_highlight(props, "scatter");
   zx_value roots = zxv_array();
   for (size_t i = 0; i < chart_count(all); i++) {
     zx_value series = u_at(all, i), data = chart_get(series, "data");
@@ -281,9 +282,14 @@ static zx_value draw_scatters(zx_value self, zx_value args) {
       if (!zxv_is_string(fill)) {
         fill = x_item_color(getter, color, point, j);
       }
+      int state = x_emphasis(&highlight, i, j);
+      if (state == X_HIGHLIGHT) {
+        radius *= 1.2;
+      }
       zx_value mark = zxv_record("cx", zxv_number(0), "cy", zxv_number(0), "r",
                                  zxv_number(radius), "cursor", cursor, "transform",
                                  place, "fill", fill, "className", marker);
+      x_emphasis_attrs(mark, state, 0.3, 0);
       if (u_is_function(click)) {
         x_item_click(mark, click, "scatter", series_id, j);
       }

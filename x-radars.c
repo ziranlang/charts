@@ -342,6 +342,7 @@ static zx_value draw_radars(zx_value self, zx_value args) {
   }
   /* The area of every series, and its marks on top of it. */
   zx_value all = chart_get(props, "series"), areas = zxv_array(), marks = zxv_array();
+  XHighlight highlight = x_highlight(props, "radar");
   zx_value area_click = chart_get(props, "onAreaClick"), polygons = zxv_undefined(),
            handler = zxv_undefined();
   if (count && u_is_function(area_click)) {
@@ -354,6 +355,7 @@ static zx_value draw_radars(zx_value self, zx_value args) {
     zx_value series = u_at(all, i), data = chart_get(series, "data");
     zx_value class_name, color = x_color(props, series, i, &class_name);
     zx_value getter = chart_get(series, "colorGetter");
+    int state = x_emphasis(&highlight, i, -1);
     const int filled = zxv_truth(chart_get(series, "fillArea"));
     ChartText path = {zxv_undefined(), 0};
     chart_append(&path, "M ");
@@ -385,6 +387,7 @@ static zx_value draw_radars(zx_value self, zx_value args) {
       zx_value ink = x_item_color(getter, color, zxv_number(value), j);
       zx_value dot = zxv_record("cx", zxv_number(cx + dx), "cy", zxv_number(cy + dy),
                                 "r", zxv_number(3), "fill", ink, "stroke", ink);
+      x_emphasis_attrs(dot, state, filled ? 0.5 : 1, 0);
       u_set(dot, "className", zxv_string("MuiRadarChart-seriesMark"));
       u_set(dot, "cursor", zxv_string("unset"));
       if (u_is_function(click)) {
@@ -397,9 +400,13 @@ static zx_value draw_radars(zx_value self, zx_value args) {
         zxv_record("fill", filled ? color : zxv_string("transparent"), "stroke", color);
     u_set(drawn, "d", chart_finish(&path));
     u_set(drawn, "className", zxv_string("MuiRadarChart-seriesArea"));
-    u_set(drawn, "stroke-opacity", zxv_number(1));
-    u_set(drawn, "fill-opacity", zxv_number(0.2));
-    u_set(drawn, "stroke-width", zxv_number(1));
+    x_emphasis_attrs(drawn, state, 1, 0);
+    u_number(drawn, "stroke-opacity", state == X_FADE ? 0.5 : 1);
+    u_number(drawn, "fill-opacity",
+             state == X_HIGHLIGHT ? 0.4
+             : state == X_FADE    ? 0.1
+                                  : 0.2);
+    u_number(drawn, "stroke-width", !filled && state == X_HIGHLIGHT ? 2 : 1);
     if (!u_is_undefined(handler)) {
       u_push(polygons, zxv_list(series_id, polygon));
       u_set(drawn, "onClick", handler);

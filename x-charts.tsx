@@ -184,7 +184,13 @@ export interface BarItemIdentifier {
   dataIndex: number;
 }
 
+export interface HighlightScope {
+  highlight?: "none" | "item" | "series";
+  fade?: "none" | "series" | "global";
+}
+
 export interface BarSeries {
+  highlightScope?: HighlightScope;
   colorGetter?: ColorGetter<number | null>;
   type?: "bar";
   id?: SeriesId;
@@ -243,6 +249,11 @@ export interface ChartsLegendProps {
 }
 
 interface CommonChartProps {
+  highlightedItem?: {
+    type?: "bar" | "line" | "scatter" | "pie" | "radar";
+    seriesId: SeriesId;
+    dataIndex?: number;
+  } | null;
   children?: unknown;
   id?: string;
   className?: string;
@@ -304,6 +315,7 @@ export interface LineItemIdentifier {
 }
 
 export interface LineSeries {
+  highlightScope?: HighlightScope;
   colorGetter?: ColorGetter<number | null>;
   type?: "line";
   id?: SeriesId;
@@ -383,7 +395,18 @@ export interface PieItem {
   color?: string;
 }
 
+interface PieArcOverride {
+  color?: string;
+  additionalRadius?: number;
+  innerRadius?: number;
+  outerRadius?: number;
+  arcLabelRadius?: number;
+}
+
 export interface PieSeries {
+  highlighted?: PieArcOverride;
+  faded?: PieArcOverride;
+  highlightScope?: HighlightScope;
   labelMarkType?: LabelMarkType;
   type?: "pie";
   id?: SeriesId;
@@ -446,6 +469,7 @@ export interface ScatterItem {
 }
 
 export interface ScatterSeries {
+  highlightScope?: HighlightScope;
   colorAxisId?: AxisId;
   sizeAxisId?: AxisId;
   zAxisId?: AxisId;
@@ -531,6 +555,7 @@ export interface RadarConfig {
 }
 
 export interface RadarSeries {
+  highlightScope?: HighlightScope;
   colorGetter?: ColorGetter<number | null>;
   type?: "radar";
   id?: SeriesId;
@@ -551,6 +576,7 @@ export interface RadarItemIdentifier {
 }
 
 export interface RadarChartProps extends CommonChartProps {
+  highlight?: "axis" | "series" | "none";
   onAreaClick?: (event: ClickEvent, item: RadarItemIdentifier) => void;
   onMarkClick?: (event: ClickEvent, item: RadarItemIdentifier) => void;
   series: readonly RadarSeries[];
