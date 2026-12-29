@@ -209,6 +209,8 @@ static XAxis *read_axes(XFrame *frame, int upright, int categories, int points,
       chart_error(upright ? "MUI X Charts: The y-axis should have a data property"
                           : "MUI X Charts: The x-axis should have a data property");
     }
+    axis->colors = x_map(chart_get(axis->config, "colorMap"),
+                         axis->band || axis->point ? axis->data : zxv_undefined(), 0);
     axis->position = axis_position(axis->config, upright, i);
     axis->backwards = zxv_truth(chart_get(axis->config, "reverse"));
     const double usual =
@@ -1010,6 +1012,21 @@ zx_value x_color(zx_value props, zx_value series, size_t index, zx_value *class_
   *class_name =
       u_number_suffix(zxv_string(" MuiCharts-color"), (double)(index % 7), "");
   return zxv_string(usual[index % 7]);
+}
+
+/* Bar fills and line marks use one scale. If it has no match, ask the series. */
+zx_value x_axis_color(const XAxis *values, const XAxis *names, zx_value data,
+                      size_t row, zx_value getter, zx_value color) {
+  if (values->colors.count || names->colors.count) {
+    zx_value mapped = values->colors.count
+                          ? x_mapped(&values->colors, u_at(data, row))
+                          : x_mapped(&names->colors, u_at(names->data, row));
+    if (zxv_is_string(mapped)) {
+      return mapped;
+    }
+  }
+  return u_is_function(getter) ? x_item_color(getter, color, u_at(data, row), row)
+                               : color;
 }
 
 zx_value x_item_color(zx_value getter, zx_value color, zx_value value, size_t index) {

@@ -81,6 +81,78 @@ static zx_value category_key(zx_value value) {
   return zxv_concat(zxv_string(zxv_is_string(value) ? "s" : "v"), zxv_to_string(value));
 }
 
+XMap x_map(zx_value config, zx_value data, int sizes) {
+  XMap map = {0};
+  if (u_is_undefined(config) || u_is_null(config)) {
+    return map;
+  }
+  zx_value type = chart_get(config, "type");
+  map.ordinal = u_is(type, "ordinal");
+  if (!map.ordinal && !u_is(type, "piecewise")) {
+    return map;
+  }
+  map.range = chart_get(config, sizes ? "sizes" : "colors");
+  map.count = chart_count(map.range);
+  if (!map.count) {
+    return map;
+  }
+  map.unknown = sizes && !map.ordinal
+                    ? zxv_undefined()
+                    : chart_get(config, sizes ? "unknownSize" : "unknownColor");
+  if (map.ordinal) {
+    zx_value domain = chart_get(config, "values");
+    if (!zxv_is_array(domain)) {
+      domain = data;
+    }
+    map.indexed = !zxv_is_array(domain);
+    if (!map.indexed) {
+      map.places = x_band(domain, 0, 1, 0, 0).places;
+    }
+  } else {
+    map.thresholds = chart_get(config, "thresholds");
+    map.cuts = chart_count(map.thresholds);
+    if (map.cuts >= map.count) {
+      map.cuts = map.count - 1;
+    }
+  }
+  return map;
+}
+
+zx_value x_mapped(const XMap *map, zx_value value) {
+  if (!map->count) {
+    return zxv_undefined();
+  }
+  if (map->ordinal && !map->indexed) {
+    zx_value index = zxv_get(map->places, category_key(value));
+    return u_is_undefined(index)
+               ? map->unknown
+               : u_at(map->range, (size_t)zxv_as_number(index) % map->count);
+  }
+  if (!zxv_is_number(value)) {
+    return map->unknown;
+  }
+  double number = zxv_as_number(value);
+  if (number != number) {
+    return map->unknown;
+  }
+  if (map->indexed) {
+    return number >= 0 && number < map->count && floor(number) == number
+               ? u_at(map->range, (size_t)number)
+               : map->unknown;
+  }
+  /* A value exactly on a threshold starts the next interval. */
+  size_t low = 0, high = map->cuts;
+  while (low < high) {
+    size_t mid = low + (high - low) / 2;
+    if (number < u_at_number(map->thresholds, mid)) {
+      high = mid;
+    } else {
+      low = mid + 1;
+    }
+  }
+  return u_at(map->range, low);
+}
+
 XScale x_band(zx_value values, double from, double to, double gap, int backwards) {
   XScale scale = {0};
   scale.band = 1;

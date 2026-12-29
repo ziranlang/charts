@@ -418,7 +418,9 @@ zx_value x_draw_bars(XFrame *frame, XStacks *stacks, int level) {
     zx_value nodes = zxv_array(), texts = zxv_array(), color_class;
     zx_value color = x_color(frame->props, series->config, series->index, &color_class);
     zx_value getter = chart_get(series->config, "colorGetter");
-    if (u_is_function(getter)) {
+    XAxis *values = level ? &frame->x[series->x] : &frame->y[series->y];
+    XAxis *names = level ? &frame->y[series->y] : &frame->x[series->x];
+    if (u_is_function(getter) || values->colors.count || names->colors.count) {
       color_class = zxv_string("");
     }
     const int labelled = zxv_truth(chart_get(series->config, "barLabel"));
@@ -427,9 +429,7 @@ zx_value x_draw_bars(XFrame *frame, XStacks *stacks, int level) {
         continue;
       }
       size_t row = bars[i].index;
-      zx_value fill = u_is_function(getter)
-                          ? x_item_color(getter, color, u_at(series->data, row), row)
-                          : color;
+      zx_value fill = x_axis_color(values, names, series->data, row, getter, color);
       u_push(nodes, draw_bar(frame, bars[i], bars, count, level, fill, color_class));
       zx_value text = labelled ? draw_label(bars[i], level) : zxv_undefined();
       if (!u_is_undefined(text)) {

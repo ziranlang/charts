@@ -16,6 +16,7 @@ typedef struct XAxis {
   double size, offset;
   double low, high, ticks; /* Numbers of a value axis, and how many ticks fit. */
   XScale scale;
+  XMap colors;
 } XAxis;
 
 typedef struct XFrame {
@@ -62,6 +63,8 @@ zx_value x_series_id(zx_value series, size_t index);
 zx_value x_svg_layer(zx_value props, zx_value nodes);
 zx_value x_legend_mark(zx_value type, zx_value color, zx_value class_name);
 zx_value x_color(zx_value props, zx_value series, size_t index, zx_value *class_name);
+zx_value x_axis_color(const XAxis *values, const XAxis *names, zx_value data,
+                      size_t row, zx_value getter, zx_value color);
 zx_value x_item_color(zx_value getter, zx_value color, zx_value value, size_t index);
 zx_value x_label(zx_value series, const char *place);
 zx_value x_category(XAxis *axis, zx_value value);

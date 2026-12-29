@@ -154,6 +154,39 @@ static zx_value describe_scatters(zx_value props) {
   return chart_finish(&text);
 }
 
+typedef struct ScatterAxis {
+  zx_value id, data;
+  XMap colors, sizes;
+} ScatterAxis;
+
+static ScatterAxis *scatter_axis(ScatterAxis *axes, size_t count, zx_value id) {
+  for (size_t i = 0; i < count; i++) {
+    if (x_missing(id) || zxv_equal(axes[i].id, id)) {
+      return &axes[i];
+    }
+  }
+  return NULL;
+}
+
+/* An explicit axis column takes precedence over the point's own value. */
+static zx_value scatter_map(ScatterAxis *axis, zx_value point, size_t index, int size) {
+  const XMap *map = size ? &axis->sizes : &axis->colors;
+  if (index < chart_count(axis->data)) {
+    zx_value value = u_at(axis->data, index);
+    if (!u_is_undefined(value)) {
+      zx_value mapped = x_mapped(map, value);
+      if (!x_missing(mapped)) {
+        return mapped;
+      }
+    }
+  }
+  zx_value value = chart_get(point, size ? "sizeValue" : "colorValue");
+  if (!size && x_missing(value)) {
+    value = chart_get(point, "z");
+  }
+  return x_mapped(map, value);
+}
+
 /* The marks of the scattered points of every series. */
 static zx_value draw_scatters(zx_value self, zx_value args) {
   (void)args;
@@ -169,6 +202,18 @@ static zx_value draw_scatters(zx_value self, zx_value args) {
   }
   measure_points(&frame, all);
   x_scales(&frame);
+  zx_value configs = chart_get(props, "zAxis");
+  size_t z_count = chart_count(configs);
+  ScatterAxis *axes_z = z_count ? chart_allocate(z_count, sizeof *axes_z) : NULL;
+  for (size_t k = 0; k < z_count; k++) {
+    zx_value config = u_at(configs, k);
+    ScatterAxis *axis = &axes_z[k];
+    axis->id = x_or(chart_get(config, "id"),
+                    u_number_suffix(zxv_string("defaultized-z-axis-"), k, ""));
+    axis->data = x_dataset(chart_get(props, "dataset"), config);
+    axis->colors = x_map(chart_get(config, "colorMap"), axis->data, 0);
+    axis->sizes = x_map(chart_get(config, "sizeMap"), axis->data, 1);
+  }
   int empty = 1;
   zx_value roots = zxv_array();
   for (size_t i = 0; i < chart_count(all); i++) {
@@ -178,6 +223,13 @@ static zx_value draw_scatters(zx_value self, zx_value args) {
     XAxis *names = &frame.x[x_find_axis(&frame, 0, chart_get(series, "xAxisId"))];
     XAxis *values = &frame.y[x_find_axis(&frame, 1, chart_get(series, "yAxisId"))];
     zx_value getter = chart_get(series, "colorGetter");
+    ScatterAxis *colors = NULL, *sizes = NULL;
+    if (z_count) {
+      colors = scatter_axis(
+          axes_z, z_count,
+          x_or(chart_get(series, "colorAxisId"), chart_get(series, "zAxisId")));
+      sizes = scatter_axis(axes_z, z_count, chart_get(series, "sizeAxisId"));
+    }
     const int line = zxv_truth(chart_get(series, "line"));
     int previous = 0, connected = 0;
     ChartText path = {zxv_undefined(), 0};
@@ -201,7 +253,13 @@ static zx_value draw_scatters(zx_value self, zx_value args) {
         connected |= previous;
         previous = 1;
       }
-      const double radius = x_number(point, "radius", size);
+      double radius = x_number(point, "radius", size);
+      if (sizes && sizes->sizes.count) {
+        zx_value mapped = scatter_map(sizes, point, j, 1);
+        if (zxv_is_number(mapped) && u_is_finite(zxv_as_number(mapped))) {
+          radius = zxv_as_number(mapped);
+        }
+      }
       if (!u_is_finite(radius) || radius <= 0) {
         continue;
       }
@@ -212,7 +270,16 @@ static zx_value draw_scatters(zx_value self, zx_value args) {
       zx_value mark = zxv_record("cx", zxv_number(0), "cy", zxv_number(0), "r",
                                  zxv_number(radius), "cursor", zxv_string("unset"));
       u_set(mark, "transform", chart_finish(&place));
-      u_set(mark, "fill", x_item_color(getter, color, point, j));
+      zx_value fill = zxv_undefined();
+      if (colors && colors->colors.count) {
+        fill = scatter_map(colors, point, j, 0);
+      } else if (values->colors.count) {
+        fill = x_mapped(&values->colors, zxv_number(y));
+      } else if (names->colors.count) {
+        fill = x_mapped(&names->colors, zxv_number(x));
+      }
+      u_set(mark, "fill",
+            zxv_is_string(fill) ? fill : x_item_color(getter, color, point, j));
       u_set(mark, "className", zxv_string("MuiScatterChart-marker"));
       u_push(marks, u_element(zxv_string("circle"), mark, zxv_array()));
     }
@@ -250,6 +317,7 @@ static zx_value draw_scatters(zx_value self, zx_value args) {
   u_number(u_get(svg, "props"), "width", frame.width);
   u_number(u_get(svg, "props"), "height", frame.height);
   u_attr(svg, "aria-hidden", zxv_string("true"));
+  free(axes_z);
   x_close(&frame);
   return zxv_list(svg);
 }

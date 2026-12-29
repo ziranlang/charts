@@ -659,9 +659,7 @@ static zx_value mark_plot(XFrame *frame, XStacks *stacks) {
         continue;
       }
       size_t row = run.rows[j];
-      zx_value stroke = u_is_function(getter)
-                            ? x_item_color(getter, color, u_at(series->data, row), row)
-                            : color;
+      zx_value stroke = x_axis_color(values, names, series->data, row, getter, color);
       zx_value mark;
       if (round) {
         mark = zxv_record("cx", zxv_number(run.points[j].x), "cy",

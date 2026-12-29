@@ -51,7 +51,17 @@ export interface AxisValueFormatterContext {
   defaultTickLabel: string;
 }
 
+type DiscreteMap<V> =
+  | { type: "ordinal"; values?: readonly V[] }
+  | { type: "piecewise"; thresholds: readonly number[] };
+
+type ColorMap<V> = DiscreteMap<V> & {
+  colors: readonly string[];
+  unknownColor?: string;
+};
+
 interface CommonAxis<V> {
+  colorMap?: ColorMap<V>;
   id?: AxisId;
   data?: readonly V[];
   dataKey?: string;
@@ -332,6 +342,9 @@ export interface ScatterItem {
 }
 
 export interface ScatterSeries {
+  colorAxisId?: AxisId;
+  sizeAxisId?: AxisId;
+  zAxisId?: AxisId;
   colorGetter?: ColorGetter<ScatterItem>;
   type?: "scatter";
   id?: SeriesId;
@@ -359,6 +372,17 @@ export interface ScatterSeries {
 }
 
 export interface ScatterChartProps extends CommonChartProps {
+  zAxis?: readonly {
+    id?: AxisId;
+    data?: readonly (string | number)[];
+    dataKey?: string;
+    valueGetter?: (item: any) => string | number;
+    colorMap?: ColorMap<string | number>;
+    sizeMap?: DiscreteMap<string | number> & {
+      sizes: readonly number[];
+      unknownSize?: number;
+    };
+  }[];
   axesGap?: number;
   series: readonly ScatterSeries[];
   xAxis?: readonly (XAxis<number> & { scaleType?: "linear" | "log" })[];
