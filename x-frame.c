@@ -951,6 +951,9 @@ static XTick *group_ticks(XAxis *axis, zx_value groups, size_t *count) {
     }
   }
   size_t n = chart_count(values), levels = chart_count(groups);
+  if (levels && n > ((size_t)-1 - 2) / levels) {
+    chart_error("Too many grouped chart ticks");
+  }
   XTick *ticks = chart_allocate(n * levels + 2, sizeof *ticks);
   size_t *boundary = chart_allocate(n, sizeof *boundary), used = 0;
   double sign = scale.backwards ? -1 : 1;
@@ -2180,6 +2183,14 @@ zx_value x_chart_custom(zx_value props, zx_value hooks, zx_value kind, XDraw dra
     u_set(own, "highlightedAxis", zxv_null());
     props = own;
   }
+  if (!x_missing(u_at(pointer, 0)) ||
+      u_is(chart_get(chart_get(chart_get(props, "slotProps"), "tooltip"), "anchor"),
+           "node")) {
+    zx_value own = zxv_object();
+    copy_fields(own, props);
+    u_set(own, "__pointer", u_at(pointer, 0));
+    props = own;
+  }
   zx_value own_id = zxv_call0(u_get(hooks, "id"));
   zx_value id = x_or(chart_get(props, "id"), own_id);
   zx_value size = zxv_call1(u_get(hooks, "state"), zxv_null());
@@ -2219,9 +2230,7 @@ zx_value x_chart_custom(zx_value props, zx_value hooks, zx_value kind, XDraw dra
     u_push(u_get(u_at(layers, 0), "children"), indicator);
   }
   chart_keyboard(props, state, kind, id, layers, focus);
-  if (brush) {
-    pointer_events(props, layers, pointer, id, kind, brush);
-  }
+  pointer_events(props, layers, pointer, id, kind, brush);
   zx_value tooltip =
       dragging && zxv_truth(x_or(chart_get(config, "preventTooltip"), zxv_boolean(1)))
           ? zxv_undefined()

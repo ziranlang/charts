@@ -364,6 +364,10 @@ interface CommonChartProps {
   slotProps?: AxisPresentation["slotProps"] & {
     legend?: ChartsLegendProps;
     tooltip?: {
+      anchor?: "node" | "pointer";
+      position?: "top" | "bottom" | "left" | "right";
+      slots?: { root?: string };
+      slotProps?: { root?: Record<string, unknown> };
       trigger?: "axis" | "item" | "none";
       sort?: "asc" | "desc" | "none";
       classes?: Partial<

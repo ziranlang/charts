@@ -546,6 +546,23 @@ static zx_value draw_bars(XFrame *frame, XStacks *stacks, int level, zx_value hi
     }
   }
   starts[stacks->count] = count;
+  zx_value tooltip = chart_get(chart_get(frame->props, "slotProps"), "tooltip");
+  if (u_is(chart_get(tooltip, "anchor"), "node")) {
+    zx_value selected = chart_get(frame->props, "tooltipItem");
+    if (u_is_undefined(selected)) {
+      selected = chart_get(frame->props, "__itemHover");
+    }
+    for (size_t i = 0; i < count; i++) {
+      XBar b = bars[i];
+      if (zxv_equal(b.series->id, chart_get(selected, "seriesId")) &&
+          x_number(selected, "dataIndex", -1) == b.index) {
+        u_set(frame->props, "__tipBounds",
+              zxv_record("x", zxv_number(b.x), "y", zxv_number(b.y), "width",
+                         zxv_number(b.width), "height", zxv_number(b.height)));
+        break;
+      }
+    }
+  }
   zx_value groups = zxv_array(), labels = zxv_array();
   zx_value click = chart_get(frame->props, "onItemClick");
   size_t group = 0, at = 0;

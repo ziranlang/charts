@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Position tooltips from the pointer or bar edge and honor custom root tags and attributes.
 - Respect brush settings for tooltips and axis highlights during drags.
 - Batch bars and scatter points into SVG paths while retaining individual hit targets.
 - Group adjacent categories on either axis and center ordinal date ticks on year changes.

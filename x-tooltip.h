@@ -99,7 +99,7 @@ static zx_value tip_metric(zx_value radar, size_t row) {
 }
 
 static void tip_item(zx_value props, zx_value kind, zx_value classes, zx_value item,
-                     zx_value slice, zx_value tables) {
+                     zx_value slice, zx_value tables, double *item_width) {
   zx_value all = chart_get(props, "series"), id = chart_get(item, "seriesId"),
            index = chart_get(item, "dataIndex");
   int radar = u_is(kind, "radar"), pie = u_is(kind, "pie");
@@ -138,6 +138,18 @@ static void tip_item(zx_value props, zx_value kind, zx_value classes, zx_value i
       zx_value text = pie && !u_is_function(chart_get(series, "valueFormatter"))
                           ? tip_number(chart_get(value, "value"))
                           : tip_value(series, value, row);
+      /* Measure the single row before pixel snapping. The text host returns
+       * integer widths, so measure in sixteenths of a pixel. Include the mark,
+       * four 12px insets, both paper borders and body typography tracking. */
+      if (zxv_is_string(label) && zxv_is_string(text)) {
+        double name, number, height;
+        x_text_size(label, 16 * 16, 400, &name, &height);
+        x_text_size(text, 16 * 16, 500, &number, &height);
+        if (name > 0 && number > 0) {
+          *item_width = 32 + 4 * 12 + 2 + (name + number) / 16 +
+                        0.15 * (u_length(label) + u_length(text));
+        }
+      }
       tip_row(rows, classes, id, index,
               tip_mark(props, classes, series, pie ? row : i,
                        pie ? value : zxv_undefined()),
@@ -216,6 +228,54 @@ static void tip_axis(zx_value props, zx_value options, zx_value tables, zx_value
   tip_table(tables, classes, caption, rows);
 }
 
+/* MUI's virtual pointer has zero size. A node uses a one-pixel anchor at
+ * the midpoint of the requested edge. Let layout measure the tooltip. */
+static void tip_position(zx_value root, zx_value props, zx_value options,
+                         double width) {
+  zx_value bounds = chart_get(props, "__tipBounds"),
+           pointer = chart_get(props, "__pointer");
+  int node = !x_missing(bounds) && u_is(chart_get(options, "anchor"), "node");
+  if (!node && x_missing(pointer)) {
+    return;
+  }
+  zx_value placement =
+      x_or(chart_get(options, "position"), zxv_string(node ? "top" : "right-start"));
+  int left = u_is(placement, "left"),
+      right = u_is(placement, "right") || u_is(placement, "right-start"),
+      bottom = u_is(placement, "bottom");
+  double x, y;
+  if (node) {
+    x = u_num(bounds, "x") + (left    ? 0
+                              : right ? u_num(bounds, "width")
+                                      : (u_num(bounds, "width") + 1) / 2);
+    y = u_num(bounds, "y") + (bottom          ? u_num(bounds, "height")
+                              : left || right ? (u_num(bounds, "height") + 1) / 2
+                                              : 0);
+  } else {
+    x = u_num(pointer, "x");
+    y = u_num(pointer, "y");
+  }
+  x += left ? -8 : right ? 8 + node : 0;
+  y += bottom ? 8 + node : left || right ? 0 : -8;
+  int centered = width > 0 && !left && !right;
+  if (centered) {
+    x = floor(x - width / 2 + 0.5);
+  }
+  zx_value css =
+      zxv_concat(u_pixels("right:auto;left:", x, "px;"), u_pixels("top:", y, "px;"));
+  if (width > 0) {
+    css = zxv_concat(css, u_pixels("width:", round(width), "px;"));
+  }
+  const char *translate =
+      centered ? (bottom ? "none" : "translateY(-100%)")
+      : left   ? "translate(-100%,-50%)"
+      : right  ? (u_is(placement, "right-start") ? "none" : "translateY(-50%)")
+      : bottom ? "translateX(-50%)"
+               : "translate(-50%,-100%)";
+  u_attr(root, "style", zxv_concat(u_suffix(css, "transform:"), zxv_string(translate)));
+  u_attr(root, "data-popper-placement", placement);
+}
+
 zx_value x_tooltip(zx_value props, zx_value kind, zx_value slice) {
   zx_value options = chart_get(chart_get(props, "slotProps"), "tooltip"),
            classes = chart_get(options, "classes"),
@@ -224,13 +284,14 @@ zx_value x_tooltip(zx_value props, zx_value kind, zx_value slice) {
       zxv_truth(chart_get(props, "loading"))) {
     return zxv_undefined();
   }
+  double width = 0;
   zx_value tables = zxv_array();
   if (item_trigger(kind, trigger)) {
     zx_value selected = chart_get(props, "tooltipItem");
     if (u_is_undefined(selected) || u_is(kind, "radar")) {
       selected = chart_get(props, "__itemHover");
     }
-    tip_item(props, kind, classes, selected, slice, tables);
+    tip_item(props, kind, classes, selected, slice, tables, &width);
   } else if (u_is(kind, "radar")) {
     zx_value row = chart_get(props, "__radarRow");
     if (zxv_is_number(row)) {
@@ -276,6 +337,13 @@ zx_value x_tooltip(zx_value props, zx_value kind, zx_value slice) {
   }
   zx_value paper = tip_node(classes, "div", "paper", tables),
            root = tip_node(classes, "div", "root", paper);
+  zx_value tag = chart_get(chart_get(options, "slots"), "root"),
+           attrs = chart_get(chart_get(options, "slotProps"), "root");
+  if (zxv_is_string(tag)) {
+    u_set(root, "tag", tag);
+  }
+  tip_position(root, props, options, width);
+  copy_fields(u_get(root, "props"), attrs);
   u_attr(root, "role", zxv_string("tooltip"));
   return root;
 }

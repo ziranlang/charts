@@ -119,26 +119,44 @@ button.MuiChartsLegend-series {
 .MuiChartsTooltip-paper {
   background: var(--mui-surface, #fff);
   color: var(--mui-text, #17212b);
-  box-shadow: 0 2px 8px #0003;
-  padding: 8px;
+  border: 1px solid rgba(0, 0, 0, 0.12);
   border-radius: 4px;
   font-size: 14px;
+}
+.MuiChartsTooltip-table {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  border-spacing: 0;
+  padding: 0;
 }
 .MuiChartsTooltip-table caption {
   text-align: left;
   font-weight: 600;
 }
+.MuiChartsTooltip-row {
+  display: flex;
+  gap: 0;
+}
 .MuiChartsTooltip-cell {
-  padding: 2px 4px;
+  /* ZX tables already inset cells by 2px. */
+  padding: 2px 10px;
+  display: inline-flex;
+  align-items: center;
+  font-family: Roboto, Helvetica, Arial, sans-serif;
+  font-size: 16px;
+  line-height: 1.5;
+  letter-spacing: 0.15px;
+  white-space: nowrap;
   text-align: left;
   font-weight: 400;
 }
 .MuiChartsTooltip-valueCell {
   text-align: right;
-  font-weight: 600;
+  font-weight: 500;
 }
 .MuiChartsTooltip-markContainer {
-  display: inline-flex;
-  margin-right: 6px;
+  display: inline-block;
+  width: 32px;
   vertical-align: middle;
 }
