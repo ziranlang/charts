@@ -115,6 +115,12 @@ static void diverging(XSeries **members, size_t count, const size_t *order,
         series->end[i] = down;
         down += value;
         series->start[i] = down;
+      } else if (series->hidden) {
+        /* A collapsed bar stays on the side of its original value. */
+        double original;
+        if (x_value(series, i, &original) && original != 0) {
+          series->start[i] = series->end[i] = original > 0 ? up : down;
+        }
       }
     }
   }
@@ -172,6 +178,7 @@ XStacks x_stacks_of(zx_value props, const char *usual_offset, int lines) {
     series->config = u_at(all, i);
     series->index = i;
     series->id = x_series_id(series->config, i);
+    series->hidden = x_series_hidden(props, series->id);
     series->data = x_dataset(dataset, series->config);
     series->stack = chart_get(series->config, "stack");
     series->count = chart_count(series->data);
@@ -216,9 +223,22 @@ XStacks x_stacks_of(zx_value props, const char *usual_offset, int lines) {
       kind = x_or(chart_get(series->config, "stackOffset"), kind);
       order_kind = x_or(chart_get(series->config, "stackOrder"), order_kind);
       base = x_or(chart_get(series->config, "baseline"), base);
-      series->start = chart_allocate(stacks.length, sizeof *series->start);
-      series->end = chart_allocate(stacks.length, sizeof *series->end);
-      for (size_t j = 0; j < stacks.length; j++) {
+    }
+    /* Only series in the same stack need padding to a common length. */
+    size_t length = 0;
+    int hidden = 0;
+    for (size_t i = 0; i < count; i++) {
+      if (members[i]->count > length) {
+        length = members[i]->count;
+      }
+      hidden |= members[i]->hidden;
+    }
+    for (size_t i = 0; i < count; i++) {
+      XSeries *series = members[i];
+      series->length = length;
+      series->start = chart_allocate(length, sizeof *series->start);
+      series->end = chart_allocate(length, sizeof *series->end);
+      for (size_t j = 0; j < series->count; j++) {
         x_value(series, j, &series->end[j]);
       }
     }
@@ -227,9 +247,37 @@ XStacks x_stacks_of(zx_value props, const char *usual_offset, int lines) {
     for (size_t i = 0; i < count; i++) {
       members[i]->baseline = whole ? base : zxv_undefined();
     }
-    if (!x_missing(members[0]->stack)) {
+    const int stacked = !x_missing(members[0]->stack);
+    if (stacked) {
       stack_order(members, count, order_kind, order);
-      offset(members, count, order, stacks.length, kind);
+    }
+    /* MUI derives order from the complete data, then repeats the offset
+     * with zero contributions for hidden series. Keep the first domain
+     * separate only where the two layouts differ. */
+    if (hidden) {
+      if (stacked) {
+        size_t *full_order = chart_allocate(count, sizeof *full_order);
+        for (size_t i = 0; i < count; i++) {
+          full_order[order[i]] = i;
+        }
+        offset(members, count, full_order, length, kind);
+        free(full_order);
+      }
+      for (size_t i = 0; i < count; i++) {
+        XSeries *series = members[i];
+        series->full_start = series->start;
+        series->full_end = series->end;
+        series->start = chart_allocate(length, sizeof *series->start);
+        series->end = chart_allocate(length, sizeof *series->end);
+        if (!series->hidden) {
+          for (size_t j = 0; j < series->count; j++) {
+            x_value(series, j, &series->end[j]);
+          }
+        }
+      }
+    }
+    if (stacked) {
+      offset(members, count, order, length, kind);
     }
   }
   free(members);
@@ -237,8 +285,24 @@ XStacks x_stacks_of(zx_value props, const char *usual_offset, int lines) {
   return stacks;
 }
 
+/* Borrow the appropriate coordinates without changing what gets drawn. */
+XSeries x_domain_series(const XSeries *series, const XAxis *axis) {
+  XSeries domain = *series;
+  if (u_is(chart_get(axis->config, "domainSeries"), "visible")) {
+    if (series->hidden) {
+      domain.count = domain.length = 0;
+    }
+  } else if (series->full_start) {
+    domain.start = series->full_start;
+    domain.end = series->full_end;
+  }
+  return domain;
+}
+
 void x_stacks_free(XStacks *stacks) {
   for (size_t i = 0; i < stacks->count; i++) {
+    free(stacks->series[i].full_start);
+    free(stacks->series[i].full_end);
     free(stacks->series[i].start);
     free(stacks->series[i].end);
   }

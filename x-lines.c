@@ -72,13 +72,20 @@ void x_measure_lines(XStacks *stacks, XFrame *frame) {
     if (values->band || values->point) {
       chart_error("MUI X Charts: lines need a value axis with numbers");
     }
+    XSeries domain = x_domain_series(series, values);
+    series = &domain;
     /* An area takes its bottom along, except when a name of an end says which
      * end it stands on, which the original leaves out of its domain. */
     const int wide = with_area(series->config) &&
                      !zxv_is_string(chart_get(series->config, "baseline"));
-    for (size_t j = 0; j < series->count && j < stacks->length; j++) {
+    /* MUI excludes explicit nulls but its implicit trailing rows enter
+     * the domain at the stack level, or at zero beyond this group. */
+    if (series->length && series->length < stacks->length && !names->logarithmic) {
+      x_extend(values, 0, 0);
+    }
+    for (size_t j = 0; j < series->length; j++) {
       double value;
-      if (!x_value(series, j, &value)) {
+      if (j < series->count && !x_value(series, j, &value)) {
         continue;
       }
       if ((values->logarithmic && !(series->end[j] > 0)) ||
@@ -372,6 +379,11 @@ static void catmull_rom(XLinePath *path, const XDot *points, size_t count) {
  * closes over its last point, as the curve of the original ends. */
 static void steps(XLinePath *path, const XDot *points, size_t count, double t) {
   for (size_t i = 1; i < count; i++) {
+    if (t == 0) {
+      linjen(path, points[i - 1].x, points[i].y);
+      linjen(path, points[i].x, points[i].y);
+      continue;
+    }
     const double at = points[i - 1].x * (1 - t) + points[i].x * t;
     linjen(path, at, points[i - 1].y);
     linjen(path, at, points[i].y);
@@ -421,10 +433,10 @@ static void curve(XLinePath *path, const XDot *points, size_t count, int kind,
     steps(path, points, count, 0.5);
     return;
   case CURVE_STEP_BEFORE:
-    steps(path, points, count, 0);
+    steps(path, points, count, first ? 0 : 1);
     return;
   case CURVE_STEP_AFTER:
-    steps(path, points, count, 1);
+    steps(path, points, count, first ? 1 : 0);
     return;
   case CURVE_BUMP_Y:
     for (size_t i = 1; i < count; i++) {
@@ -491,65 +503,41 @@ static void points_of(XSeries *series, XFrame *frame, XAxis *names, XAxis *value
 
 /* Whether a curve of a step stands still between its points, which the
  * original draws a half step past the ends on an axis of categories. */
-static int stretches(int kind) {
-  return kind == CURVE_STEP || kind == CURVE_STEP_BEFORE || kind == CURVE_STEP_AFTER;
+static int stretches(int kind, XAxis *names, zx_value config) {
+  const int step =
+      kind == CURVE_STEP || kind == CURVE_STEP_BEFORE || kind == CURVE_STEP_AFTER;
+  return step && (names->band || names->point) &&
+         !zxv_truth(chart_get(config, "strictStepCurve"));
 }
 
-/* The points of one run, wider by the half step that its first and last point
- * stand past the ends of the axis. BASES holds the bottom of an area. */
-static void stretched(int kind, XAxis *names, const XRun *run, size_t at, size_t end,
-                      int area, XDot **points, XDot **bases) {
-  const size_t count = end - at;
-  *points = chart_allocate(count, sizeof **points);
-  *bases = chart_allocate(count, sizeof **bases);
-  for (size_t i = 0; i < count; i++) {
-    (*points)[i] = run->points[at + i];
-    (*bases)[i] = run->bases[at + i];
-  }
-  if (!stretches(kind) || !(names->band || names->point) || !count) {
-    return;
-  }
-  const double inside = names->scale.bandwidth / 2;
-  const double part = (names->scale.step - names->scale.bandwidth) / 2;
-  const double whole = (names->scale.step + names->scale.bandwidth) / 2;
+/* Ordinary runs borrow the source points. Only expanded category steps need
+ * a new point at either end. */
+static XDot *expanded(const XDot *points, size_t count, double step) {
   XDot *wide = chart_allocate(count + 2, sizeof *wide);
-  XDot *floor = chart_allocate(count + 2, sizeof *floor);
-  wide[0] = (XDot){(*points)[0].x - inside - part, (*points)[0].y};
-  floor[0] =
-      (XDot){(*points)[0].x - inside - part, area ? (*bases)[0].y : (*points)[0].y};
+  wide[0] = (XDot){points[0].x - step / 2, points[0].y};
   for (size_t i = 0; i < count; i++) {
-    wide[1 + i] = (*points)[i];
-    floor[1 + i] = (*bases)[i];
+    wide[i + 1] = points[i];
   }
-  wide[count + 1] =
-      (XDot){(*points)[count - 1].x + whole - inside, (*points)[count - 1].y};
-  floor[count + 1] = (XDot){(*points)[count - 1].x + whole - inside,
-                            area ? (*bases)[count - 1].y : (*points)[count - 1].y};
-  free(*points);
-  free(*bases);
-  *points = wide;
-  *bases = floor;
+  wide[count + 1] = (XDot){points[count - 1].x + step / 2, points[count - 1].y};
+  return wide;
 }
 
 /* One path of the curve of a series over its runs, which a missing value puts
  * apart unless the gaps are bridged. */
-static void path_of(XLinePath *path, XAxis *names, XRun *run, int kind, int bridged) {
+static void path_of(XLinePath *path, XAxis *names, XRun *run, int kind, int bridged,
+                    int wide) {
   size_t at = 0;
-  int first = 1;
   while (at < run->count) {
     size_t end = at + 1;
     while (end < run->count && (bridged || run->rows[end] == run->rows[end - 1] + 1)) {
       end++;
     }
-    const int wide = stretches(kind) && (names->band || names->point);
-    XDot *points, *bases;
-    stretched(kind, names, run, at, end, 0, &points, &bases);
-    free(bases);
-    curve(path, points, end - at + (wide ? 2 : 0), kind, 1);
-    free(points);
+    XDot *extra = wide ? expanded(run->points + at, end - at, names->scale.step) : NULL;
+    curve(path, wide ? extra : run->points + at, end - at + (wide ? 2 : 0), kind, 1);
+    free(extra);
     /* A run of one closes over its own point, as the curve of the original
      * ends. */
-    if (end - at == 1) {
+    if (!wide && end - at == 1) {
       chart_append(&path->svg, "Z");
     }
     at = end;
@@ -659,21 +647,24 @@ static zx_value area_plot(XFrame *frame, XStacks *stacks, XPlots *plots) {
       const int reuse = plots && plots->outlines && !run.missing_base;
       size_t at = 0;
       const int bridged = zxv_truth(chart_get(series->config, "connectNulls"));
-      const int wide = stretches(kind) && (names->band || names->point);
+      const int wide = stretches(kind, names, series->config);
       while (at < run.count) {
         size_t end = at + 1;
         while (end < run.count && (bridged || run.rows[end] == run.rows[end - 1] + 1)) {
           end++;
         }
-        XDot *points, *bases;
-        stretched(kind, names, &run, at, end, 1, &points, &bases);
+        XDot *points = run.points + at, *bases = run.bases + at;
+        if (wide) {
+          points = expanded(points, end - at, names->scale.step);
+          bases = expanded(bases, end - at, names->scale.step);
+        }
         if (reuse) {
           XLinePath top = {{zxv_undefined(), 0}, zxv_undefined(), zxv_undefined()};
           curve(&top, points, end - at + (wide ? 2 : 0), kind, 1);
           zx_value edge = chart_finish(&top.svg);
           chart_append_value(&path.svg, edge);
           chart_append_value(&outline, edge);
-          if (end - at == 1) {
+          if (!wide && end - at == 1) {
             chart_append(&outline, "Z");
           }
         } else {
@@ -689,8 +680,10 @@ static zx_value area_plot(XFrame *frame, XStacks *stacks, XPlots *plots) {
         }
         curve(&path, back, whole, kind, 0);
         free(back);
-        free(points);
-        free(bases);
+        if (wide) {
+          free(points);
+          free(bases);
+        }
         chart_append(&path.svg, "Z");
         at = end;
       }
@@ -711,7 +704,9 @@ static zx_value area_plot(XFrame *frame, XStacks *stacks, XPlots *plots) {
       u_set(drawn, "data-series", series->id);
       u_set(drawn, "d", chart_finish(&path.svg));
       x_emphasis_attrs(drawn, x_emphasis(&frame->highlight, i, -1), 0.3, 140);
-      path_click(drawn, frame, names, series->id, plots, path.runs, 1);
+      if (!series->hidden) {
+        path_click(drawn, frame, names, series->id, plots, path.runs, 1);
+      }
       u_set(drawn, "data-series-id", series->id);
       u_set(drawn, "className", zxv_string("MuiLineChart-area"));
       u_push(nodes,
@@ -742,7 +737,8 @@ static zx_value line_plot(XFrame *frame, XStacks *stacks, XPlots *plots) {
       const int kind = curve_kind(series->config);
       const int bridged = zxv_truth(chart_get(series->config, "connectNulls"));
 
-      path_of(&path, names, &run, kind, bridged);
+      path_of(&path, names, &run, kind, bridged,
+              stretches(kind, names, series->config));
       run_free(&run);
       stroke = chart_finish(&path.svg);
     }
@@ -757,7 +753,11 @@ static zx_value line_plot(XFrame *frame, XStacks *stacks, XPlots *plots) {
     u_set(drawn, "data-series", series->id);
     u_set(drawn, "d", stroke);
     x_emphasis_attrs(drawn, x_emphasis(&frame->highlight, i, -1), 0.3, 120);
-    path_click(drawn, frame, names, series->id, plots, path.runs, 0);
+    if (series->hidden) {
+      u_number(drawn, "stroke-opacity", 0);
+    } else {
+      path_click(drawn, frame, names, series->id, plots, path.runs, 0);
+    }
     u_set(drawn, "data-series-id", series->id);
     u_set(drawn, "className", zxv_string("MuiLineChart-line"));
     u_push(nodes,
@@ -815,6 +815,10 @@ static zx_value mark_plot(XFrame *frame, XStacks *stacks) {
     zx_value click = chart_get(frame->props, "onMarkClick");
     zx_value marks = zxv_array();
     for (size_t j = 0; j < run.count; j++) {
+      if (run.points[j].x < frame->left - 1 || run.points[j].x > frame->right ||
+          run.points[j].y < frame->top - 1 || run.points[j].y > frame->bottom) {
+        continue;
+      }
       /* A mark that the series leaves out stands only where its function says. */
       if (u_is_function(shown) &&
           !zxv_truth(zxv_call2(
@@ -843,7 +847,10 @@ static zx_value mark_plot(XFrame *frame, XStacks *stacks) {
         u_set(mark, "className", zxv_string("MuiLineChart-mark"));
         u_set(mark, "stroke", stroke);
       }
-      if (u_is_function(click)) {
+      if (series->hidden) {
+        u_number(mark, "stroke-opacity", 0);
+        u_number(mark, "fill-opacity", 0);
+      } else if (u_is_function(click)) {
         x_item_click(mark, click, "line", series->id, row);
       }
       x_emphasis_attrs(mark, state, 1, 0);
@@ -1111,7 +1118,7 @@ static zx_value describe_lines(zx_value props) {
 }
 
 static zx_value line_chart(zx_value hooks, zx_value args) {
-  zx_value props = u_at(args, 0);
+  zx_value props = x_visibility(u_at(args, 0), hooks, "line");
   return x_chart_marks(props, hooks, describe_lines(props), draw_lines,
                        "MuiChartsWrapper-root MuiLineChart-wrapper", 1);
 }

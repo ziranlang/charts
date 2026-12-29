@@ -6,9 +6,14 @@
 /* A series and where each of its values starts and ends in its stack. */
 typedef struct XSeries {
   zx_value config, id, data, stack;
-  zx_value baseline; /* The baseline of the whole stack, which the first one that has one gives. */
+  zx_value baseline; /* The baseline of the whole stack, which the first one that has
+                        one gives. */
   size_t index, count, group, x, y;
+  size_t length; /* Padded length within this stack. */
+  int hidden;
   double *start, *end;
+  double *full_start,
+      *full_end; /* Original domain when visibility changes the stack. */
 } XSeries;
 
 /* The series of a chart. Those with the same stack form a group, any other is one of
@@ -20,6 +25,7 @@ typedef struct XStacks {
 
 int x_is_line(zx_value config);
 XStacks x_stacks_of(zx_value props, const char *usual_offset, int lines);
+XSeries x_domain_series(const XSeries *series, const XAxis *axis);
 void x_stacks_free(XStacks *stacks);
 int x_value(XSeries *series, size_t index, double *value);
 

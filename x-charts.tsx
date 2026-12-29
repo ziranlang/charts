@@ -292,7 +292,7 @@ interface CommonChartProps {
   skipAnimation?: boolean;
 }
 
-export interface BarChartProps extends CommonChartProps {
+export interface BarChartProps extends CommonChartProps, SeriesVisibility<"bar"> {
   axesGap?: number;
   series: readonly BarSeries[];
   xAxis?: readonly XAxis[];
@@ -346,13 +346,14 @@ export interface LineSeries {
   /** Where that ground is. A name of an end keeps it out of the domain. */
   baseline?: number | "min" | "max";
   curve?: CurveType;
+  strictStepCurve?: boolean;
   /** Whether a missing value is skipped instead of cutting the line. */
   connectNulls?: boolean;
   showMark?: boolean | ((item: LineItemIdentifier, index: number) => boolean);
   shape?: "circle" | "cross" | "diamond" | "square" | "star" | "triangle" | "wye";
 }
 
-export interface LineChartProps extends CommonChartProps {
+export interface LineChartProps extends CommonChartProps, SeriesVisibility<"line"> {
   axesGap?: number;
   series: readonly LineSeries[];
   xAxis?: readonly XAxis[];

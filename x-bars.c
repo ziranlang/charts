@@ -35,12 +35,15 @@ static double baseline(zx_value given, int stacked, double low, double high) {
 static int extent(XSeries *series, size_t index, int stacked, double cut, double *from,
                   double *to, double *observed) {
   double value;
-  const int there = x_value(series, index, &value);
+  int there = x_value(series, index, &value);
   if (observed) {
     if (!there) {
       return 0;
     }
     *observed = value;
+    if (series->hidden) {
+      there = 0;
+    }
   }
   const double under = fmin(series->start[index], series->end[index]);
   const double over = fmax(series->start[index], series->end[index]);
@@ -102,6 +105,8 @@ void x_measure_bars(XStacks *stacks, XFrame *frame, int level) {
     if (values->band) {
       chart_error("MUI X Charts: bars need a value axis with numbers");
     }
+    XSeries domain = x_domain_series(series, values);
+    series = &domain;
     zx_value given = series->baseline;
     if (values->logarithmic && x_missing(given)) {
       values->log_bar_base = 1;
@@ -348,7 +353,7 @@ static zx_value draw_bar(XFrame *frame, XBar bar, const XBarMask *mask, double r
                        zxv_string("none"), "fill", color, "className", class_name);
   }
   x_emphasis_attrs(props, state, 0.3, 120);
-  if (u_is_function(click)) {
+  if (!bar.series->hidden && u_is_function(click)) {
     x_item_click(props, click, "bar", bar.series->id, bar.index);
   }
   return u_element(zxv_string(tag), props, zxv_array());
@@ -388,7 +393,10 @@ static zx_value draw_label(XBar bar, int level) {
       style.baseline = above ? "auto" : "hanging";
     }
   }
-  return x_text(style, zxv_to_string(text), x, y);
+  zx_value label = x_text(style, zxv_to_string(text), x, y);
+  u_number(u_get(label, "props"), "width", bar.width);
+  u_number(u_get(label, "props"), "height", bar.height);
+  return label;
 }
 
 static zx_value series_group(XSeries *series, const char *class_name, zx_value nodes) {
@@ -429,7 +437,11 @@ int x_layout(zx_value props) {
 /* The bars of a chart, grouped by their stacks, for the chart and the plot. */
 zx_value x_draw_bars(XFrame *frame, XStacks *stacks, int level) {
   XHighlight highlight = x_highlight(frame->props, "bar");
-  XBar *bars = chart_allocate(stacks->count * stacks->length, sizeof *bars);
+  size_t capacity = 0;
+  for (size_t i = 0; i < stacks->count; i++) {
+    capacity += stacks->series[i].count;
+  }
+  XBar *bars = chart_allocate(capacity, sizeof *bars);
   const double radius = x_number(frame->props, "borderRadius", 0);
   XBarMask *masks = radius > 0
                         ? chart_allocate(stacks->groups * stacks->length, sizeof *masks)
@@ -482,6 +494,9 @@ zx_value x_draw_bars(XFrame *frame, XStacks *stacks, int level) {
       zx_value text = labelled ? draw_label(bars[i], level) : zxv_undefined();
       if (!u_is_undefined(text)) {
         x_emphasis_attrs(u_get(text, "props"), state, 0.3, 0);
+        if (series->hidden) {
+          u_number(u_get(text, "props"), "fill-opacity", 0);
+        }
         u_push(texts, text);
       }
     }
@@ -615,7 +630,7 @@ static zx_value describe(zx_value props) {
 }
 
 static zx_value bar_chart(zx_value hooks, zx_value args) {
-  zx_value props = u_at(args, 0);
+  zx_value props = x_visibility(u_at(args, 0), hooks, "bar");
   return x_chart(props, hooks, describe(props), draw,
                  "MuiChartsWrapper-root MuiBarChart-wrapper");
 }
