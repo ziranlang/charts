@@ -6,7 +6,7 @@
 - Build dense scatter plots faster by formatting marker transforms directly.
 - Map scatter datasets to points, color individual chart marks and adjust gaps between axes.
 - Show loading and empty overlays on pie and radar charts, localize supported overlays and hide labels on narrow pie slices.
-- Draw custom SVG children and legend symbols across X Charts.
+- Customize X Charts legends with direction, classes, tab order, click callbacks and symbols, and draw custom SVG children.
 - Order large stacks faster while keeping tied series in input order.
 - Plot positive values on logarithmic X Charts axes with matching ticks and grid lines.
 - Set individual bubble radii, connect scatter points and overlay trend lines.

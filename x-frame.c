@@ -1062,7 +1062,7 @@ zx_value x_svg_layer(zx_value props, zx_value nodes) {
   return svg;
 }
 
-zx_value x_legend_mark(zx_value type, zx_value color, zx_value class_name) {
+static zx_value x_legend_mark(zx_value type, zx_value color, zx_value class_name) {
   zx_value drawing, mark;
   if (u_is(type, "circle")) {
     zx_value circle = zxv_record(
@@ -1071,9 +1071,7 @@ zx_value x_legend_mark(zx_value type, zx_value color, zx_value class_name) {
     u_set(circle, "fill", color);
     drawing = u_node("svg", "", u_element(zxv_string("circle"), circle, zxv_array()));
     u_attr(drawing, "viewBox", zxv_string("0 0 15 15"));
-    mark = u_node(
-        "div", "MuiChartsLabelMark-root MuiChartsLabelMark-circle MuiChartsLegend-mark",
-        drawing);
+    mark = u_node("div", "MuiChartsLabelMark-root MuiChartsLabelMark-circle", drawing);
   } else if (u_is(type, "line") || u_is(type, "line+mark")) {
     int plain = u_is(type, "line");
     /* A line of the series color, which the theme of the original draws with. */
@@ -1086,12 +1084,10 @@ zx_value x_legend_mark(zx_value type, zx_value color, zx_value class_name) {
     drawing = u_node("svg", "", u_element(zxv_string("path"), path, zxv_array()));
     u_attr(drawing, "viewBox", zxv_string(plain ? "0 0 16 8" : "0 0 16 16"));
     u_attr(drawing, "preserveAspectRatio", zxv_string("none"));
-    mark = u_node(
-        "div",
-        plain ? "MuiChartsLabelMark-root MuiChartsLabelMark-line MuiChartsLegend-mark"
-              : "MuiChartsLabelMark-root MuiChartsLabelMark-lineAndMark "
-                "MuiChartsLegend-mark",
-        drawing);
+    mark = u_node("div",
+                  plain ? "MuiChartsLabelMark-root MuiChartsLabelMark-line"
+                        : "MuiChartsLabelMark-root MuiChartsLabelMark-lineAndMark",
+                  drawing);
   } else {
     zx_value rect = zxv_record(
         "className", zxv_concat(zxv_string("MuiChartsLabelMark-fill"), class_name),
@@ -1099,26 +1095,88 @@ zx_value x_legend_mark(zx_value type, zx_value color, zx_value class_name) {
     u_set(rect, "fill", color);
     drawing = u_node("svg", "", u_element(zxv_string("rect"), rect, zxv_array()));
     u_attr(drawing, "viewBox", zxv_string("0 0 13 13"));
-    mark = u_node("div",
-                  "MuiChartsLabelMark-root MuiChartsLabelMark-square "
-                  "MuiChartsLegend-mark",
-                  drawing);
+    mark = u_node("div", "MuiChartsLabelMark-root MuiChartsLabelMark-square", drawing);
   }
   u_attr(mark, "aria-hidden", zxv_string("true"));
   return mark;
 }
 
-static zx_value legend_item(zx_value props, zx_value series, size_t index,
-                            zx_value label, int lines) {
-  zx_value class_name, color = x_color(props, series, index, &class_name);
-  zx_value type = x_or(chart_get(series, "labelMarkType"),
-                       zxv_string(lines ? "line+mark" : "square"));
+static zx_value legend_props(zx_value props) {
+  return chart_get(chart_get(props, "slotProps"), "legend");
+}
+
+static void add_class(zx_value node, zx_value name) {
+  if (zxv_truth(name)) {
+    zx_value current = u_get(u_get(node, "props"), "className");
+    u_attr(node, "className",
+           zxv_truth(current) ? zxv_concat(u_suffix(current, " "), name) : name);
+  }
+}
+
+static zx_value legend_click(zx_value self, zx_value args) {
+  return zxv_call3(u_at(self, 0), u_at(args, 0), u_at(self, 1), u_at(self, 2));
+}
+
+/* The click index counts labelled entries. A slice also keeps its original
+ * data index, even when earlier slices have no legend label. */
+zx_value x_legend_entry(zx_value props, zx_value series_id, zx_value data_index,
+                        size_t index, zx_value label, zx_value type, zx_value color,
+                        zx_value class_name) {
+  zx_value options = legend_props(props), classes = chart_get(options, "classes");
+  zx_value click = chart_get(options, "onItemClick");
   zx_value mark = x_legend_mark(type, color, class_name);
-  zx_value text = u_node("span", "MuiChartsLabel-root MuiChartsLegend-label", label);
-  zx_value item = u_node("li", "MuiChartsLegend-item",
-                         u_node("div", "MuiChartsLegend-series", zxv_list(mark, text)));
-  u_attr(item, "data-series", x_series_id(series, index));
+  zx_value text = u_node("span", "MuiChartsLabel-root", label);
+  const int custom = u_is_object(classes);
+  zx_value entry = u_node(u_is_function(click) ? "button" : "div",
+                          custom ? "" : "MuiChartsLegend-series", zxv_list(mark, text));
+  zx_value item = u_node("li", custom ? "" : "MuiChartsLegend-item", entry);
+  add_class(mark,
+            custom ? chart_get(classes, "mark") : zxv_string("MuiChartsLegend-mark"));
+  add_class(text,
+            custom ? chart_get(classes, "label") : zxv_string("MuiChartsLegend-label"));
+  add_class(entry, chart_get(classes, "series"));
+  add_class(item, chart_get(classes, "item"));
+  u_attr(item, "data-series", series_id);
+  if (!x_missing(data_index)) {
+    u_attr(item, "data-index", data_index);
+  }
+  if (u_is_function(click)) {
+    zx_value context =
+        zxv_record("type", zxv_string("series"), "color", color, "label", label,
+                   "seriesId", series_id, "dataIndex", data_index);
+    u_attr(entry, "type", zxv_string("button"));
+    u_attr(entry, "onClick",
+           zxv_bind(legend_click, zxv_list(click, context, zxv_number(index))));
+  }
   return item;
+}
+
+zx_value x_legend_list(zx_value props, zx_value items, int pie) {
+  if (!u_length(items)) {
+    return zxv_undefined();
+  }
+  zx_value options = legend_props(props), classes = chart_get(options, "classes"),
+           direction = chart_get(options, "direction");
+  /* Pie forwards direction before utility classes are resolved. Other charts
+   * apply it later through the slot. A slot classes object replaces that map. */
+  int vertical = x_missing(direction) ? pie : u_is(direction, "vertical");
+  zx_value list =
+      u_node("ul", u_is_object(classes) ? "" : "MuiChartsLegend-root", items);
+  if (u_is_object(classes)) {
+    add_class(list, chart_get(classes, "root"));
+  } else {
+    add_class(list, zxv_string(pie && vertical ? "MuiChartsLegend-vertical"
+                                               : "MuiChartsLegend-horizontal"));
+  }
+  if (vertical) {
+    u_attr(list, "style", zxv_string("flex-direction:column;align-items:stretch"));
+  }
+  add_class(list, chart_get(options, "className"));
+  zx_value tab = chart_get(options, "tabIndex");
+  if (!x_missing(tab)) {
+    u_attr(list, "tabIndex", tab);
+  }
+  return list;
 }
 
 static zx_value legend(zx_value props, int lines) {
@@ -1126,12 +1184,15 @@ static zx_value legend(zx_value props, int lines) {
   for (size_t i = 0; i < chart_count(series); i++) {
     zx_value label = x_label(u_at(series, i), "legend");
     if (!x_missing(label)) {
-      u_push(items, legend_item(props, u_at(series, i), i, label, lines));
+      zx_value config = u_at(series, i), class_name,
+               color = x_color(props, config, i, &class_name);
+      zx_value type = x_or(chart_get(config, "labelMarkType"),
+                           zxv_string(lines ? "line+mark" : "square"));
+      u_push(items, x_legend_entry(props, x_series_id(config, i), zxv_undefined(),
+                                   u_length(items), label, type, color, class_name));
     }
   }
-  return u_length(items)
-             ? u_node("ul", "MuiChartsLegend-root MuiChartsLegend-horizontal", items)
-             : zxv_undefined();
+  return x_legend_list(props, items, 0);
 }
 
 static zx_value pixels_or_all(zx_value props, const char *name) {

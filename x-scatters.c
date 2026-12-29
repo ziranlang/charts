@@ -120,18 +120,13 @@ static zx_value scatter_legend(zx_value props) {
       continue;
     }
     zx_value class_name, color = x_color(props, series, i, &class_name);
-    zx_value mark =
-        x_legend_mark(x_or(chart_get(series, "labelMarkType"), zxv_string("circle")),
-                      color, class_name);
-    zx_value text = u_node("span", "MuiChartsLabel-root MuiChartsLegend-label", label);
-    zx_value li = u_node("li", "MuiChartsLegend-item",
-                         u_node("div", "MuiChartsLegend-series", zxv_list(mark, text)));
-    u_attr(li, "data-series", x_series_id(series, i));
-    u_push(items, li);
+    u_push(items,
+           x_legend_entry(
+               props, x_series_id(series, i), zxv_undefined(), u_length(items), label,
+               x_or(chart_get(series, "labelMarkType"), zxv_string("circle")), color,
+               class_name));
   }
-  return u_length(items)
-             ? u_node("ul", "MuiChartsLegend-root MuiChartsLegend-vertical", items)
-             : zxv_undefined();
+  return x_legend_list(props, items, 0);
 }
 
 /* What a screen reader says: the points of every series. */
@@ -234,7 +229,12 @@ static zx_value draw_scatters(zx_value self, zx_value args) {
     int previous = 0, connected = 0;
     ChartText path = {zxv_undefined(), 0};
     zx_value marks = zxv_array();
-    for (size_t j = 0; j < chart_count(data); j++) {
+    const size_t count = chart_count(data);
+    const zx_value circle = zxv_string("circle"), cursor = zxv_string("unset");
+    const zx_value marker = zxv_string("MuiScatterChart-marker");
+    const zx_value prefix = zxv_string("translate("), separator = zxv_string(", "),
+                   end = zxv_string(")");
+    for (size_t j = 0; j < count; j++) {
       zx_value point = u_at(data, j);
       const double x = point_value(point, "x"), y = point_value(point, "y");
       if (!u_is_finite(x) || !u_is_finite(y)) {
@@ -265,11 +265,9 @@ static zx_value draw_scatters(zx_value self, zx_value args) {
       }
       /* A transform always has two coordinates. Avoid building and reducing
        * a temporary array of path fragments for every marker. */
-      zx_value place =
-          zxv_concat(u_pixels("translate(", along, ", "), u_pixels("", down, ")"));
-      zx_value mark = zxv_record("cx", zxv_number(0), "cy", zxv_number(0), "r",
-                                 zxv_number(radius), "cursor", zxv_string("unset"));
-      u_set(mark, "transform", place);
+      zx_value place = zxv_concat(
+          zxv_concat(zxv_concat(prefix, zxv_to_string(zxv_number(along))), separator),
+          zxv_concat(zxv_to_string(zxv_number(down)), end));
       zx_value fill = zxv_undefined();
       if (colors && colors->colors.count) {
         fill = scatter_map(colors, point, j, 0);
@@ -278,10 +276,13 @@ static zx_value draw_scatters(zx_value self, zx_value args) {
       } else if (names->colors.count) {
         fill = x_mapped(&names->colors, zxv_number(x));
       }
-      u_set(mark, "fill",
-            zxv_is_string(fill) ? fill : x_item_color(getter, color, point, j));
-      u_set(mark, "className", zxv_string("MuiScatterChart-marker"));
-      u_push(marks, u_element(zxv_string("circle"), mark, zxv_array()));
+      if (!zxv_is_string(fill)) {
+        fill = x_item_color(getter, color, point, j);
+      }
+      zx_value mark = zxv_record("cx", zxv_number(0), "cy", zxv_number(0), "r",
+                                 zxv_number(radius), "cursor", cursor, "transform",
+                                 place, "fill", fill, "className", marker);
+      u_push(marks, u_element(circle, mark, zxv_array()));
     }
     if (connected) {
       zx_value stroke =

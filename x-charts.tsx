@@ -168,6 +168,29 @@ export interface ChartsMargin {
   left?: number;
 }
 
+export interface ChartsLegendProps {
+  direction?: "horizontal" | "vertical";
+  className?: string;
+  classes?: Partial<
+    Record<
+      "root" | "horizontal" | "vertical" | "item" | "series" | "mark" | "label",
+      string
+    >
+  >;
+  tabIndex?: number;
+  onItemClick?: (
+    event: ClickEvent,
+    item: {
+      type: "series";
+      label: string;
+      color: string;
+      seriesId: SeriesId;
+      dataIndex?: number;
+    },
+    index: number
+  ) => void;
+}
+
 interface CommonChartProps {
   children?: unknown;
   id?: string;
@@ -182,6 +205,7 @@ interface CommonChartProps {
   title?: string;
   desc?: string;
   hideLegend?: boolean;
+  slotProps?: { legend?: ChartsLegendProps };
   loading?: boolean;
   localeText?: { loading?: string; noData?: string };
   grid?: { vertical?: boolean; horizontal?: boolean };

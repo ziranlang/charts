@@ -64,7 +64,10 @@ void x_polar_overlay(zx_value props, zx_value nodes, double x, double y);
 zx_value x_overlay(XFrame *frame, int empty);
 zx_value x_series_id(zx_value series, size_t index);
 zx_value x_svg_layer(zx_value props, zx_value nodes);
-zx_value x_legend_mark(zx_value type, zx_value color, zx_value class_name);
+zx_value x_legend_entry(zx_value props, zx_value series_id, zx_value data_index,
+                        size_t index, zx_value label, zx_value type, zx_value color,
+                        zx_value class_name);
+zx_value x_legend_list(zx_value props, zx_value items, int vertical);
 zx_value x_color(zx_value props, zx_value series, size_t index, zx_value *class_name);
 zx_value x_axis_color(const XAxis *values, const XAxis *names, zx_value data,
                       size_t row, zx_value getter, zx_value color);

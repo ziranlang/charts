@@ -197,22 +197,15 @@ static zx_value pie_legend(zx_value props) {
       if (u_is_undefined(type)) {
         type = zxv_string("circle");
       }
-      zx_value mark = x_legend_mark(
-          x_or(type, x_or(chart_get(series, "labelMarkType"), zxv_string("circle"))),
-          slice_color(props, series, item, j), zxv_string(""));
-      zx_value text =
-          u_node("span", "MuiChartsLabel-root MuiChartsLegend-label", label);
-      zx_value li =
-          u_node("li", "MuiChartsLegend-item",
-                 u_node("div", "MuiChartsLegend-series", zxv_list(mark, text)));
-      u_attr(li, "data-series", x_series_id(series, i));
-      u_attr(li, "data-index", zxv_number(j));
-      u_push(items, li);
+      u_push(items,
+             x_legend_entry(props, x_series_id(series, i), zxv_number(j),
+                            u_length(items), label,
+                            x_or(type, x_or(chart_get(series, "labelMarkType"),
+                                            zxv_string("circle"))),
+                            slice_color(props, series, item, j), zxv_string("")));
     }
   }
-  return u_length(items)
-             ? u_node("ul", "MuiChartsLegend-root MuiChartsLegend-vertical", items)
-             : zxv_undefined();
+  return x_legend_list(props, items, 1);
 }
 
 /* The slices of every series, drawn around the centers they hold. */

@@ -12,7 +12,7 @@
   align-items: center;
   justify-content: center;
 }
-.MuiChartsLegend-root {
+.MuiChartsWrapper-root > ul {
   display: flex;
   flex-flow: row wrap;
   flex-shrink: 0;
@@ -24,6 +24,14 @@
   color: var(--mui-text, #17212b);
   font-size: 12px;
   line-height: 1;
+}
+button.MuiChartsLegend-series {
+  cursor: pointer;
+  border: none;
+  padding: 0;
+  background: none;
+  font: inherit;
+  color: inherit;
 }
 .MuiChartsLegend-item,
 .MuiChartsLegend-series {
