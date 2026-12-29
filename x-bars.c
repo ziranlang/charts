@@ -589,6 +589,7 @@ static zx_value draw(zx_value self, zx_value args) {
     u_attr(svg, "onPointerDown", move);
     u_attr(svg, "onPointerLeave", zxv_bind(bar_leave, props));
   }
+  x_axis_events(&frame, svg, &stacks);
   u_attr(svg, "viewBox", chart_finish(&box));
   u_number(u_get(svg, "props"), "width", frame.width);
   u_number(u_get(svg, "props"), "height", frame.height);
@@ -677,6 +678,7 @@ static zx_value describe(zx_value props) {
 
 static zx_value bar_chart(zx_value hooks, zx_value args) {
   zx_value props = x_visibility(u_at(args, 0), hooks, "bar");
+  props = x_axis_hover(props, hooks, 0);
   props = x_hover(props, hooks);
   return x_chart(props, hooks, describe(props), draw,
                  "MuiChartsWrapper-root MuiBarChart-wrapper");

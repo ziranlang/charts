@@ -3,7 +3,7 @@
 ## Unreleased
 
 - Update bar, pie and scatter highlights and tooltips on hover. Pick pie slices faster and limit scatter hit areas.
-- Highlight bar and line axes, mark line endpoints and measure shared timelines once.
+- Follow bar, line and scatter axes on hover, report clicked values and find rows faster on ordered axes.
 - Show minor log ticks and SI labels. Use `baseline: "min"` for bars on a logarithmic axis.
 - Round pie and ring corners, preserve padding across rings and select slices in either direction.
 - Toggle bar and line series, keep strict steps within their data points and build unequal series faster.

@@ -283,6 +283,7 @@ interface CommonChartProps {
   };
   slotProps?: AxisPresentation["slotProps"] & {
     legend?: ChartsLegendProps;
+    tooltip?: { trigger?: "axis" | "item" | "none" };
     toolbar?: Record<string, unknown>;
   };
   loading?: boolean;
@@ -292,8 +293,24 @@ interface CommonChartProps {
   skipAnimation?: boolean;
 }
 
+export interface AxisInteraction {
+  axisId: AxisId;
+  dataIndex: number;
+}
+
 interface AxisHighlights {
-  highlightedAxis?: readonly { axisId: AxisId; dataIndex: number }[];
+  disableAxisListener?: boolean;
+  onAxisClick?: (
+    event: ClickEvent,
+    data: {
+      dataIndex: number;
+      axisValue: string | number;
+      seriesValues: Record<SeriesId, number | null | undefined>;
+    }
+  ) => void;
+  onHighlightedAxisChange?: (axes: AxisInteraction[]) => void;
+  onTooltipAxisChange?: (axes: AxisInteraction[]) => void;
+  highlightedAxis?: readonly AxisInteraction[];
   axisHighlight?: { x?: "line" | "band" | "none"; y?: "line" | "band" | "none" };
 }
 
@@ -559,7 +576,7 @@ interface SeriesVisibility<T extends string> {
 }
 
 export interface ScatterChartProps
-  extends CommonChartProps, SeriesVisibility<"scatter"> {
+  extends CommonChartProps, AxisHighlights, SeriesVisibility<"scatter"> {
   hitAreaRadius?: number | "item";
   disableHitArea?: boolean;
   /** @deprecated MUI 9.20 uses disableHitArea. */

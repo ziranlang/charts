@@ -1142,6 +1142,7 @@ static zx_value draw_lines(zx_value self, zx_value args) {
   chart_append_point(&box, frame.width, " ", frame.height);
   x_gradients(&frame, nodes);
   zx_value svg = x_svg_layer(props, nodes);
+  x_axis_events(&frame, svg, &stacks);
   u_attr(svg, "viewBox", chart_finish(&box));
   u_number(u_get(svg, "props"), "width", frame.width);
   u_number(u_get(svg, "props"), "height", frame.height);
@@ -1190,6 +1191,7 @@ static zx_value describe_lines(zx_value props) {
 
 static zx_value line_chart(zx_value hooks, zx_value args) {
   zx_value props = x_visibility(u_at(args, 0), hooks, "line");
+  props = x_axis_hover(props, hooks, 0);
   return x_chart_marks(props, hooks, describe_lines(props), draw_lines,
                        "MuiChartsWrapper-root MuiLineChart-wrapper", 1);
 }

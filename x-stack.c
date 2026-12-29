@@ -1,5 +1,6 @@
 #include "x-stack.h"
 #include "x-order.h"
+#include "x-axis-events.h"
 
 #include <math.h>
 #include <stdlib.h>

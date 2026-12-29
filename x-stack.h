@@ -23,6 +23,8 @@ typedef struct XStacks {
   size_t count, groups, length; /* LENGTH is that of the longest series. */
 } XStacks;
 
+zx_value x_axis_hover(zx_value props, zx_value hooks, int scatter);
+void x_axis_events(XFrame *frame, zx_value svg, XStacks *stacks);
 int x_is_line(zx_value config);
 XStacks x_stacks_of(zx_value props, const char *usual_offset, int lines);
 XSeries x_domain_series(const XSeries *series, const XAxis *axis);
