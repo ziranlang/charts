@@ -24,6 +24,7 @@ typedef struct XStacks {
 } XStacks;
 
 zx_value x_axis_hover(zx_value props, zx_value hooks, int scatter);
+int x_numeric_row(zx_value axis, double part);
 void x_axis_events(XFrame *frame, zx_value svg, XStacks *stacks);
 int x_is_line(zx_value config);
 XStacks x_stacks_of(zx_value props, const char *usual_offset, int lines);

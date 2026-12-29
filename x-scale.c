@@ -62,7 +62,35 @@ XScale x_linear(double low, double high, double from, double to) {
   return scale;
 }
 
+static double symmetric_log(double value, double constant) {
+  double magnitude = log1p(fabs(value) / constant);
+  return value < 0 ? -magnitude : magnitude;
+}
+
+XScale x_symlog(double low, double high, double from, double to, double constant) {
+  XScale scale =
+      x_linear(symmetric_log(low, constant), symmetric_log(high, constant), from, to);
+  scale.constant = constant;
+  return scale;
+}
+
+double x_invert_numeric(zx_value axis, double part) {
+  double value = u_num(axis, "low") * (1 - part) + u_num(axis, "high") * part;
+  if (zxv_truth(u_get(axis, "log"))) {
+    return pow(10, value);
+  }
+  double constant = u_num(axis, "constant");
+  if (constant > 0) {
+    double magnitude = constant * expm1(fabs(value));
+    return value < 0 ? -magnitude : magnitude;
+  }
+  return value;
+}
+
 double x_place(XScale scale, double value) {
+  if (scale.constant > 0) {
+    value = symmetric_log(value, scale.constant);
+  }
   if (scale.logarithmic) {
     if (!(value > 0) || !u_is_finite(value)) {
       return 0.0 / 0.0;

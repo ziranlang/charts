@@ -7,6 +7,7 @@
  * share it equally. The rules are those of d3-scale, which MUI X Charts draws with. */
 typedef struct XScale {
   int band, logarithmic;
+  double constant;               /* Positive for symlog. Zero for other scales. */
   double low, high;              /* The first and last number. */
   double from, to;               /* Their places. */
   zx_value values, places;       /* The categories, each once, and their numbers. */
@@ -32,6 +33,8 @@ typedef struct XTicks {
   size_t count;
 } XTicks;
 
+XScale x_symlog(double low, double high, double from, double to, double constant);
+double x_invert_numeric(zx_value axis, double part);
 XScale x_linear(double low, double high, double from, double to);
 XScale x_band(zx_value values, double from, double to, double gap, int backwards);
 XScale x_points(zx_value values, double from, double to, int backwards);

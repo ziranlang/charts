@@ -565,6 +565,12 @@ static void scale_axes(XFrame *frame, XAxis *axes, size_t count) {
       if (axis->logarithmic) {
         axis->scale = x_linear(log10(axis->low), log10(axis->high), from, to);
         axis->scale.logarithmic = 1;
+      } else if (u_is(chart_get(axis->config, "scaleType"), "symlog")) {
+        double constant = x_number(axis->config, "constant", 1);
+        if (!(constant > 0) || !u_is_finite(constant)) {
+          chart_error("MUI X Charts: symlog needs a positive finite constant");
+        }
+        axis->scale = x_symlog(axis->low, axis->high, from, to, constant);
       } else {
         axis->scale = x_linear(axis->low, axis->high, from, to);
       }
@@ -818,6 +824,77 @@ static zx_value log_label(double value, double limit) {
       suffix[group + 8]);
 }
 
+/* MUI creates the three tick domains before setting a custom constant.
+ * Their boundaries stay at -1 and 1. The requested constant controls how
+ * many linear ticks contribute to each domain and where they are drawn. */
+typedef struct XSymTicks {
+  XTicks parts[3];
+  int reverse[3];
+  double limits[3];
+} XSymTicks;
+
+static XTicks symlog_side(double low, double high, double count, int *reverse) {
+  *reverse = low > high;
+  return *reverse ? x_log_ticks(high, low, count) : x_log_ticks(low, high, count);
+}
+
+static size_t symlog_ticks(XAxis *axis, XTicks linear, XSymTicks *ticks) {
+  XTicks *parts = ticks->parts;
+  size_t counts[3] = {0};
+  double c = axis->scale.constant;
+  for (size_t i = 0; i < linear.count; i++) {
+    double value = x_tick(linear, i);
+    counts[value <= -c ? 0 : value >= c ? 2 : 1]++;
+  }
+  if (counts[0]) {
+    parts[0] =
+        symlog_side(fmax(-axis->high, 1), -axis->low, counts[0], &ticks->reverse[0]);
+  }
+  if (counts[1]) {
+    parts[1] = x_ticks(fmax(axis->low, -1), fmin(axis->high, 1), counts[1]);
+  }
+  if (counts[2]) {
+    parts[2] =
+        symlog_side(fmax(axis->low, 1), axis->high, counts[2], &ticks->reverse[2]);
+  }
+  return parts[0].count + parts[1].count + parts[2].count;
+}
+
+static double symlog_tick(const XSymTicks *ticks, size_t index) {
+  int side = 0;
+  while (side < 2 && index >= ticks->parts[side].count) {
+    index -= ticks->parts[side++].count;
+  }
+  XTicks part = ticks->parts[side];
+  if ((side == 0) != ticks->reverse[side]) {
+    index = part.count - 1 - index;
+  }
+  double value = x_tick(part, index);
+  return side == 0 ? -value : value;
+}
+
+/* Each section gets a label budget proportional to its raw domain span.
+ * As in d3, minor labels depend on the default ten-tick log scale. */
+static double symlog_limit(double low, double high, double density) {
+  if (!(high > low)) {
+    return 1;
+  }
+  size_t count = x_log_ticks(low, high, 10).count;
+  return fmax(1, 10 * density * (high - low) / chart_max(count, 1));
+}
+
+static zx_value symlog_label(XAxis *axis, XSymTicks *ticks, double value) {
+  if (fabs(value) < axis->scale.constant) {
+    if (!(ticks->limits[1] > 0)) {
+      return x_tick_text(value, 0, 0, 1);
+    }
+    return x_tick_text(value, fmax(-1, axis->low), fmin(1, axis->high),
+                       ticks->limits[1]);
+  }
+  zx_value label = log_label(fabs(value), ticks->limits[value < 0 ? 0 : 2]);
+  return value < 0 && zxv_truth(label) ? zxv_concat(zxv_string("−"), label) : label;
+}
+
 static XTick *ticks_of(XFrame *frame, XAxis *axis, int with_grid, size_t *count) {
   *count = 0;
   if (axis->band) {
@@ -832,11 +909,26 @@ static XTick *ticks_of(XFrame *frame, XAxis *axis, int with_grid, size_t *count)
   zx_value chosen = chart_get(axis->config, "tickInterval");
   XTicks usual = axis->logarithmic ? x_log_ticks(axis->low, axis->high, axis->ticks)
                                    : x_ticks(axis->low, axis->high, axis->ticks);
-  const size_t length = zxv_is_array(chosen) ? u_length(chosen) : usual.count;
+  XSymTicks sym = {0};
+  if (axis->scale.constant > 0 && !with_grid) {
+    double density =
+        axis->high > axis->low ? axis->ticks / (axis->high - axis->low) : 0;
+    sym.limits[0] = symlog_limit(fmax(1, -axis->high), -axis->low, density);
+    sym.limits[1] = (fmin(axis->high, 1) - fmax(axis->low, -1)) * density;
+    sym.limits[2] = symlog_limit(fmax(1, axis->low), axis->high, density);
+  }
+  int symmetric = axis->scale.constant > 0 && !zxv_is_array(chosen);
+  const size_t length = zxv_is_array(chosen) ? u_length(chosen)
+                        : symmetric          ? symlog_ticks(axis, usual, &sym)
+                                             : usual.count;
   XTick *ticks = chart_allocate(length, sizeof *ticks);
   for (size_t i = 0; i < length; i++) {
-    const double value =
-        zxv_is_array(chosen) ? u_at_number(chosen, i) : x_tick(usual, i);
+    const double value = zxv_is_array(chosen) ? u_at_number(chosen, i)
+                         : symmetric          ? symlog_tick(&sym, i)
+                                              : x_tick(usual, i);
+    if (symmetric && *count && value == zxv_as_number(ticks[*count - 1].value)) {
+      continue;
+    }
     const double at = x_place(axis->scale, value);
     if (!inside(frame, axis->upright, at)) {
       continue;
@@ -851,6 +943,8 @@ static XTick *ticks_of(XFrame *frame, XAxis *axis, int with_grid, size_t *count)
          * their text. A custom formatter still sees every value. */
         double limit = fmax(1, 10 * axis->ticks / chart_max(1, usual.count));
         label = log_label(value, limit);
+      } else if (axis->scale.constant > 0) {
+        label = symlog_label(axis, &sym, value);
       } else {
         label = x_tick_text(value, axis->low, axis->high, axis->ticks);
       }

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Plot signed values on symmetric log axes and pick points faster on ordered lines and areas.
 - Show item and axis tooltips with formatted values, sorting, custom classes and controlled selections.
 - Highlight line and radar series on hover, report line tooltip changes and select radar axes by click or keyboard.
 - Style charts, axes and legends with sx and share a generated color palette across each draw.

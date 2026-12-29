@@ -144,7 +144,9 @@ interface BandAxis {
 }
 
 interface LinearAxis {
-  scaleType?: "linear" | "log" | "point";
+  /** Positive transition constant for the symmetric log scale. Defaults to 1. */
+  constant?: number;
+  scaleType?: "linear" | "log" | "symlog" | "point";
   min?: number;
   max?: number;
   domainSeries?: "visible" | "all";
@@ -156,7 +158,9 @@ interface LinearAxis {
 
 type Scales<V> = CommonAxis<V> &
   Omit<BandAxis, "scaleType"> &
-  Omit<LinearAxis, "scaleType"> & { scaleType?: "band" | "linear" | "log" | "point" };
+  Omit<LinearAxis, "scaleType"> & {
+    scaleType?: "band" | "linear" | "log" | "symlog" | "point";
+  };
 
 export type XAxis<V = any> = Scales<V> & {
   position?: "top" | "bottom" | "none";
@@ -697,8 +701,8 @@ export interface ScatterChartProps
   }[];
   axesGap?: number;
   series: readonly ScatterSeries[];
-  xAxis?: readonly (XAxis<number> & { scaleType?: "linear" | "log" })[];
-  yAxis?: readonly (YAxis<number> & { scaleType?: "linear" | "log" })[];
+  xAxis?: readonly (XAxis<number> & { scaleType?: "linear" | "log" | "symlog" })[];
+  yAxis?: readonly (YAxis<number> & { scaleType?: "linear" | "log" | "symlog" })[];
 }
 
 export const ScatterChart = x_scatter_chart as (

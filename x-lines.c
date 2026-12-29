@@ -625,8 +625,8 @@ static zx_value line_leave(zx_value props, zx_value args) {
 
 static zx_value click_path(zx_value state, zx_value args) {
   zx_value event = u_at(args, 0), box = chart_bounds(u_at(state, 1));
-  const double x = u_num(event, "clientX") - u_num(box, "x");
-  const double y = u_num(event, "clientY") - u_num(box, "y");
+  const double x = u_num(event, "clientX") - x_number(box, "x", 0);
+  const double y = u_num(event, "clientY") - x_number(box, "y", 0);
   zx_value self = path_at(u_at(state, 0), x, y);
   if (u_is_undefined(self) || !u_is_function(u_at(self, 0))) {
     return zxv_undefined();
@@ -644,19 +644,9 @@ static zx_value click_path(zx_value state, zx_value args) {
     }
   } else if (from != to) {
     const double t = (x - from) / (to - from);
-    double value = u_num(axis, "low") * (1 - t) + u_num(axis, "high") * t;
-    if (zxv_truth(u_get(axis, "log"))) {
-      value = pow(10, value);
-    }
-    double best = 0, closest = 0;
-    for (size_t i = 0; i < count; i++) {
-      const double v = u_at_number(data, i), distance = fabs(v - value);
-      if (u_is_finite(distance) &&
-          (row == count || distance < best || (distance == best && v >= closest))) {
-        row = i;
-        best = distance;
-        closest = v;
-      }
+    int nearest = x_numeric_row(axis, t);
+    if (nearest >= 0) {
+      row = (size_t)nearest;
     }
   }
   if (row == count) {
@@ -685,6 +675,8 @@ static void path_click(zx_value drawn, XFrame *frame, XAxis *names, zx_value id,
     u_number(axis, "low", scale.low);
     u_number(axis, "high", scale.high);
     u_set(axis, "log", zxv_boolean(scale.logarithmic));
+    u_number(axis, "constant", scale.constant);
+    u_set(axis, "data", names->data);
   }
   u_push(plots->hits, zxv_list(click, id, runs, names->data, axis, zxv_boolean(area)));
   u_set(drawn, "cursor", zxv_string(u_is_function(click) ? "pointer" : "unset"));

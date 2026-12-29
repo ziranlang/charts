@@ -77,16 +77,29 @@ static zx_value event_axes(XAxis *axes, size_t count, int given) {
         zxv_number(step), "point", zxv_boolean(ordinal && !scale.bandwidth), "reverse",
         zxv_boolean(axis->backwards));
     if (!ordinal) {
-      u_number(desc, "order", axis_order(axis->data));
+      u_number(desc, "constant", scale.constant);
     }
     u_push(result, desc);
   }
   return result;
 }
 
-static int closest_row(zx_value axis, double target) {
+/* A line and its area share the same nearest-row rules as axis events.
+ * Determine the order only on first interaction, then reuse it for this draw. */
+int x_numeric_row(zx_value axis, double part) {
+  double target = x_invert_numeric(axis, part);
+  if (!u_is_finite(target)) {
+    return -1;
+  }
   zx_value data = u_get(axis, "data");
-  int order = (int)u_num(axis, "order");
+  zx_value cached = u_get(axis, "order");
+  int order;
+  if (u_is_undefined(cached)) {
+    order = axis_order(data);
+    u_number(axis, "order", order);
+  } else {
+    order = (int)zxv_as_number(cached);
+  }
   if (order) {
     /* Upper bound leaves the last equal value on the left. Equidistant
      * neighbors favor the larger value, then its last source row. */
@@ -128,7 +141,7 @@ static int closest_row(zx_value axis, double target) {
   double distance = CHART_INFINITY, previous = -CHART_INFINITY;
   for (size_t i = 0; i < u_length(data); i++) {
     double value = u_value_number(u_at(data, i)), d = fabs(target - value);
-    if (d < distance || (d == distance && value >= previous)) {
+    if (u_is_finite(d) && (d < distance || (d == distance && value >= previous))) {
       distance = d;
       previous = value;
       best = (int)i;
@@ -155,8 +168,7 @@ static int axis_row(zx_value axis, double coordinate) {
     return zxv_truth(u_get(axis, "reverse")) ? n - 1 - row : row;
   }
   double t = (coordinate - from) / (to - from);
-  double value = u_num(axis, "low") * (1 - t) + u_num(axis, "high") * t;
-  return closest_row(axis, zxv_truth(u_get(axis, "log")) ? pow(10, value) : value);
+  return x_numeric_row(axis, t);
 }
 
 static void axis_change(zx_value props, zx_value rows) {
