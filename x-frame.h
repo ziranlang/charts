@@ -59,7 +59,7 @@ void x_close(XFrame *frame);
 zx_value x_grid(XFrame *frame);
 zx_value x_grid_with(XFrame *frame, int vertical, int horizontal);
 zx_value x_axes(XFrame *frame);
-zx_value x_draw_axis(XFrame *frame, XAxis *axis);
+zx_value x_draw_axis(XFrame *frame, XAxis *axis, zx_value options);
 void x_polar_overlay(zx_value props, zx_value nodes, double x, double y);
 zx_value x_overlay(XFrame *frame, int empty);
 void x_item_click(zx_value props, zx_value callback, const char *type,

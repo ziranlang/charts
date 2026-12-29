@@ -783,7 +783,7 @@ static zx_value one_axis(zx_value props, int upright) {
       }
     }
     if (at < count) {
-      drawn = x_draw_axis(&frame, &axes[at]);
+      drawn = x_draw_axis(&frame, &axes[at], chart_get(props, "__part"));
     }
     x_close(&frame);
   }
@@ -978,6 +978,7 @@ static zx_value part_of(zx_value child, zx_value props, zx_value id, zx_value si
     zx_value name = u_at(names, i);
     zxv_set(merged, name, zxv_get(own, name));
   }
+  u_set(merged, "__part", own);
   u_set(merged, "__id", id);
   u_set(merged, "__size", size);
   /* The child holds a node of a component, whose drawing the container takes

@@ -102,7 +102,8 @@ static zx_value baseline_of(XText style) {
   return x_or(chart_get(style.style, "dominantBaseline"), zxv_string(style.baseline));
 }
 
-static zx_value text_line(XText style, zx_value line, double x, double y, double dy) {
+static zx_value text_line(XText style, zx_value line, double x, double y, double dy,
+                          zx_value css) {
   zx_value props = zxv_object();
   if (style.angle) {
     ChartText turn = {zxv_undefined(), 0};
@@ -120,15 +121,16 @@ static zx_value text_line(XText style, zx_value line, double x, double y, double
   if (style.class_name) {
     u_set(props, "className", zxv_string(style.class_name));
   }
-  u_set(props, "style", text_style(style));
+  u_set(props, "style", css);
   return u_element(zxv_string("text"), props, zxv_list(line));
 }
 
-zx_value x_text(XText style, zx_value text, double x, double y) {
+static zx_value styled_text(XText style, zx_value text, double x, double y,
+                            zx_value css) {
   zx_value lines = zxv_split(text, zxv_string("\n"));
   const size_t count = u_length(lines);
   if (count == 1) {
-    return text_line(style, text, x, y, 0);
+    return text_line(style, text, x, y, 0, css);
   }
   double width, height, down = 0;
   x_text_size(text, style.size, style.weight ? style.weight : 400, &width, &height);
@@ -140,9 +142,14 @@ zx_value x_text(XText style, zx_value text, double x, double y) {
   }
   zx_value nodes = zxv_array();
   for (size_t i = 0; i < count; i++) {
-    u_push(nodes, text_line(style, u_at(lines, i), x, y, down + (double)i * height));
+    u_push(nodes,
+           text_line(style, u_at(lines, i), x, y, down + (double)i * height, css));
   }
   return u_element(zxv_string("g"), zxv_object(), nodes);
+}
+
+zx_value x_text(XText style, zx_value text, double x, double y) {
+  return styled_text(style, text, x, y, text_style(style));
 }
 
 /* Axes. */
@@ -677,11 +684,10 @@ static zx_value group(const char *class_name, double x, double y, int moved,
                       zx_value children) {
   zx_value props = zxv_record("className", zxv_string(class_name));
   if (moved) {
-    ChartText place = {zxv_undefined(), 0};
-    chart_append(&place, "translate(");
-    chart_append_point(&place, x, ", ", y);
-    chart_append(&place, ")");
-    u_set(props, "transform", chart_finish(&place));
+    /* Each axis and tick translates along only one dimension. */
+    u_set(props, "transform",
+          x == 0 ? u_pixels("translate(0, ", y, ")")
+                 : u_pixels("translate(", x, ", 0)"));
   }
   return u_element(zxv_string("g"), props, children);
 }
@@ -819,21 +825,130 @@ static void upright_labels(XFrame *frame, XAxis *axis, XAxisLook look, XTick *ti
   }
 }
 
-static zx_value draw_axis(XFrame *frame, XAxis *axis);
-
-/* One axis, for the charts that name the ones they draw themselves. */
-zx_value x_draw_axis(XFrame *frame, XAxis *axis) {
-  if (axis->position == X_NONE) {
-    return zxv_undefined();
+static void add_class(zx_value node, zx_value name) {
+  if (zxv_truth(name)) {
+    zx_value current = u_get(u_get(node, "props"), "className");
+    u_attr(node, "className",
+           zxv_truth(current) ? zxv_concat(u_suffix(current, " "), name) : name);
   }
-  return draw_axis(frame, axis);
 }
 
-static zx_value draw_axis(XFrame *frame, XAxis *axis) {
+static void copy_fields(zx_value target, zx_value source) {
+  if (!u_is_object(source)) {
+    return;
+  }
+  zx_value keys = zxv_keys(source);
+  for (size_t i = 0; i < u_length(keys); i++) {
+    zx_value key = u_at(keys, i);
+    zxv_set(target, key, zxv_get(source, key));
+  }
+}
+
+/* Component props override axis settings for this rendering only. They must
+ * not change the space reserved by the container or a sibling's scale. */
+static zx_value draw_axis(XFrame *frame, XAxis *axis, zx_value slots,
+                          zx_value slot_props);
+
+zx_value x_draw_axis(XFrame *frame, XAxis *axis, zx_value options) {
+  XAxis local = *axis;
+  if (!x_missing(chart_get(options, "position"))) {
+    local.position = axis_position(options, axis->upright, 0);
+  }
+  if (local.position == X_NONE) {
+    return zxv_undefined();
+  }
+  local.offset = x_number(options, "offset", axis->offset);
+  local.config = zxv_object();
+  copy_fields(local.config, axis->config);
+  copy_fields(local.config, options);
+  return draw_axis(frame, &local, chart_get(local.config, "slots"),
+                   chart_get(local.config, "slotProps"));
+}
+
+typedef struct AxisPart {
+  zx_value slot, props, class_name;
+  int custom;
+} AxisPart;
+
+static AxisPart axis_part(zx_value slots, zx_value props, zx_value classes,
+                          const char *part, const char *name) {
+  AxisPart result = {chart_get(slots, part), chart_get(props, part),
+                     chart_get(classes, name), 0};
+  result.custom = u_is_function(result.slot) || u_is_object(result.props) ||
+                  zxv_truth(result.class_name);
+  return result;
+}
+
+static zx_value axis_rule(AxisPart part, zx_value line) {
+  add_class(line, part.class_name);
+  zx_value props = u_get(line, "props");
+  copy_fields(props, part.props);
+  return u_is_function(part.slot) ? zxv_call1(part.slot, props) : line;
+}
+
+static XText axis_text_style(XText style, AxisPart part) {
+  zx_value own = chart_get(part.props, "style");
+  if (u_is_object(own)) {
+    zx_value merged = zxv_object();
+    copy_fields(merged, style.style);
+    copy_fields(merged, own);
+    return own_text(style, merged);
+  }
+  return style;
+}
+
+static zx_value axis_text(AxisPart part, XText style, zx_value text, double x, double y,
+                          zx_value css) {
+  x = x_number(part.props, "x", x);
+  y = x_number(part.props, "y", y);
+  if (u_is_function(part.slot)) {
+    zx_value props = zxv_record("x", zxv_number(x), "y", zxv_number(y), "text", text);
+    zx_value own = zxv_record("fontSize", zxv_number(style.size), "textAnchor",
+                              anchor_of(style), "dominantBaseline", baseline_of(style));
+    copy_fields(own, style.style);
+    copy_fields(props, part.props);
+    u_set(props, "style", own);
+    if (style.class_name) {
+      zx_value name = zxv_string(style.class_name);
+      if (zxv_truth(part.class_name)) {
+        name = zxv_concat(u_suffix(name, " "), part.class_name);
+      }
+      zx_value extra = chart_get(part.props, "className");
+      u_set(props, "className",
+            zxv_truth(extra) ? zxv_concat(u_suffix(name, " "), extra) : name);
+    }
+    return zxv_call1(part.slot, props);
+  }
+  zx_value node = styled_text(style, text, x, y, css);
+  add_class(node, part.class_name);
+  if (u_is_object(part.props)) {
+    zx_value keys = zxv_keys(part.props);
+    for (size_t i = 0; i < u_length(keys); i++) {
+      zx_value key = u_at(keys, i);
+      if (u_is(key, "className")) {
+        add_class(node, zxv_get(part.props, key));
+      } else if (!u_is(key, "style")) {
+        zxv_set(u_get(node, "props"), key, zxv_get(part.props, key));
+      }
+    }
+  }
+  return node;
+}
+
+static zx_value draw_axis(XFrame *frame, XAxis *axis, zx_value slots,
+                          zx_value slot_props) {
   const int upright = axis->upright;
   /* Away from the plot. */
   const double way = upright == (axis->position == X_END) ? 1 : -1;
+  zx_value classes = chart_get(axis->config, "classes");
+  AxisPart rule = axis_part(slots, slot_props, classes, "axisLine", "line");
+  AxisPart mark = axis_part(slots, slot_props, classes, "axisTick", "tick");
+  AxisPart value = axis_part(slots, slot_props, classes, "axisTickLabel", "tickLabel");
+  AxisPart label = axis_part(slots, slot_props, classes, "axisLabel", "label");
+  zx_value container_class = chart_get(classes, "tickContainer");
   XAxisLook look = axis_look(axis);
+  look.labels = axis_text_style(look.labels, value);
+  zx_value css = zxv_undefined();
   zx_value nodes = zxv_array();
   if (!zxv_truth(chart_get(axis->config, "disableLine"))) {
     zx_value line =
@@ -842,7 +957,7 @@ static zx_value draw_axis(XFrame *frame, XAxis *axis) {
     if (upright) {
       u_attr(line, "stroke-linecap", zxv_string("square"));
     }
-    u_push(nodes, line);
+    u_push(nodes, rule.custom ? axis_rule(rule, line) : line);
   }
   size_t count;
   XTick *ticks = ticks_of(frame, axis, 0, &count);
@@ -863,28 +978,41 @@ static zx_value draw_axis(XFrame *frame, XAxis *axis) {
       continue;
     }
     if (!look.no_ticks && shown) {
-      u_push(parts, upright
-                        ? crisp_line("MuiChartsAxis-tick", 0, 0, way * look.tick, 0)
-                        : crisp_line("MuiChartsAxis-tick", 0, 0, 0, way * look.tick));
+      zx_value line = upright
+                          ? crisp_line("MuiChartsAxis-tick", 0, 0, way * look.tick, 0)
+                          : crisp_line("MuiChartsAxis-tick", 0, 0, 0, way * look.tick);
+      u_push(parts, mark.custom ? axis_rule(mark, line) : line);
     }
     if (!u_is_undefined(texts[i])) {
       const double away = way * (look.tick + (upright ? 2 : 3));
-      u_push(parts, x_text(look.labels, texts[i], upright ? away : tick.label_at,
-                           upright ? tick.label_at : away));
+      const double x = upright ? away : tick.label_at,
+                   y = upright ? tick.label_at : away;
+      if (u_is_undefined(css)) {
+        css = text_style(look.labels);
+      }
+      u_push(parts, value.custom ? axis_text(value, look.labels, texts[i], x, y, css)
+                                 : styled_text(look.labels, texts[i], x, y, css));
     }
-    u_push(nodes, group("MuiChartsAxis-tickContainer", upright ? 0 : tick.at,
-                        upright ? tick.at : 0, 1, parts));
+    zx_value container = group("MuiChartsAxis-tickContainer", upright ? 0 : tick.at,
+                               upright ? tick.at : 0, 1, parts);
+    if (zxv_truth(container_class)) {
+      add_class(container, container_class);
+    }
+    u_push(nodes, container);
   }
   free(texts);
   free(ticks);
   zx_value title = chart_get(axis->config, "label");
   if (zxv_truth(title)) {
-    zx_value text = upright
-                        ? x_text(title_style(axis), title, way * axis->size,
-                                 (frame->top + frame->bottom) / 2)
-                        : x_text(title_style(axis), title,
-                                 (frame->left + frame->right) / 2, way * axis->size);
-    u_push(nodes, group("MuiChartsAxis-label", 0, 0, 0, zxv_list(text)));
+    XText style = axis_text_style(title_style(axis), label);
+    const double x = upright ? way * axis->size : (frame->left + frame->right) / 2;
+    const double y = upright ? (frame->top + frame->bottom) / 2 : way * axis->size;
+    zx_value title_class = label.class_name;
+    label.class_name = zxv_undefined();
+    zx_value text = axis_text(label, style, title, x, y, text_style(style));
+    zx_value wrapper = group("MuiChartsAxis-label", 0, 0, 0, zxv_list(text));
+    add_class(wrapper, title_class);
+    u_push(nodes, wrapper);
   }
   zx_value node;
   if (upright) {
@@ -904,20 +1032,28 @@ static zx_value draw_axis(XFrame *frame, XAxis *axis) {
                  0, top ? frame->top - axis->offset : frame->bottom + axis->offset, 1,
                  nodes);
   }
+  add_class(node, chart_get(classes, "root"));
+  add_class(node, chart_get(classes, upright ? "directionY" : "directionX"));
+  const int end = axis->position == X_END;
+  add_class(node, chart_get(classes, upright ? (end ? "right" : "left")
+                                             : (end ? "top" : "bottom")));
+  add_class(node, chart_get(axis->config, "className"));
   u_attr(node, "data-axis-id", axis->id);
   return node;
 }
 
 zx_value x_axes(XFrame *frame) {
+  zx_value slots = chart_get(frame->props, "slots"),
+           options = chart_get(frame->props, "slotProps");
   zx_value nodes = zxv_array();
   for (size_t i = 0; i < frame->x_count; i++) {
     if (frame->x[i].position != X_NONE) {
-      u_push(nodes, draw_axis(frame, &frame->x[i]));
+      u_push(nodes, draw_axis(frame, &frame->x[i], slots, options));
     }
   }
   for (size_t i = 0; i < frame->y_count; i++) {
     if (frame->y[i].position != X_NONE) {
-      u_push(nodes, draw_axis(frame, &frame->y[i]));
+      u_push(nodes, draw_axis(frame, &frame->y[i], slots, options));
     }
   }
   return nodes;
@@ -1117,14 +1253,6 @@ static zx_value x_legend_mark(zx_value type, zx_value color, zx_value class_name
 
 static zx_value legend_props(zx_value props) {
   return chart_get(chart_get(props, "slotProps"), "legend");
-}
-
-static void add_class(zx_value node, zx_value name) {
-  if (zxv_truth(name)) {
-    zx_value current = u_get(u_get(node, "props"), "className");
-    u_attr(node, "className",
-           zxv_truth(current) ? zxv_concat(u_suffix(current, " "), name) : name);
-  }
 }
 
 static zx_value legend_click(zx_value self, zx_value args) {

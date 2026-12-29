@@ -61,7 +61,58 @@ type ColorMap<V> = { unknownColor?: string } & (
   | (ContinuousMap & { color: readonly [string, string] | ((t: number) => string) })
 );
 
-interface CommonAxis<V> {
+interface AxisLineProps {
+  className?: string;
+  x1?: number;
+  x2?: number;
+  y1?: number;
+  y2?: number;
+  stroke?: string;
+  strokeWidth?: number;
+}
+
+interface AxisTextProps {
+  className?: string;
+  x?: number;
+  y?: number;
+  style?: ChartsTextStyle;
+}
+
+interface AxisPresentation {
+  className?: string;
+  classes?: Partial<
+    Record<
+      | "root"
+      | "directionX"
+      | "directionY"
+      | "left"
+      | "right"
+      | "top"
+      | "bottom"
+      | "line"
+      | "tick"
+      | "tickContainer"
+      | "tickLabel"
+      | "label",
+      string
+    >
+  >;
+  offset?: number;
+  slots?: {
+    axisLine?: (props: AxisLineProps) => unknown;
+    axisTick?: (props: AxisLineProps) => unknown;
+    axisLabel?: (props: AxisTextProps & { text: string }) => unknown;
+    axisTickLabel?: (props: AxisTextProps & { text: string }) => unknown;
+  };
+  slotProps?: {
+    axisLine?: AxisLineProps & Record<string, unknown>;
+    axisTick?: AxisLineProps & Record<string, unknown>;
+    axisLabel?: AxisTextProps & Record<string, unknown>;
+    axisTickLabel?: AxisTextProps & Record<string, unknown>;
+  };
+}
+
+interface CommonAxis<V> extends AxisPresentation {
   colorMap?: ColorMap<V>;
   id?: AxisId;
   data?: readonly V[];
@@ -206,11 +257,14 @@ interface CommonChartProps {
   desc?: string;
   hideLegend?: boolean;
   showToolbar?: boolean;
-  slots?: {
+  slots?: AxisPresentation["slots"] & {
     toolbar?: (props: Record<string, unknown>) => unknown;
     legend?: (props: ChartsLegendProps) => unknown;
   };
-  slotProps?: { legend?: ChartsLegendProps; toolbar?: Record<string, unknown> };
+  slotProps?: AxisPresentation["slotProps"] & {
+    legend?: ChartsLegendProps;
+    toolbar?: Record<string, unknown>;
+  };
   loading?: boolean;
   localeText?: { loading?: string; noData?: string };
   grid?: { vertical?: boolean; horizontal?: boolean };
@@ -303,7 +357,7 @@ export const LinePlot = x_line_plot as (props?: Record<string, never>) => JSX.El
 export const AreaPlot = x_area_plot as (props?: Record<string, never>) => JSX.Element;
 export const MarkPlot = x_mark_plot as (props?: Record<string, never>) => JSX.Element;
 
-export interface ChartsAxisProps {
+export interface ChartsAxisProps extends AxisPresentation {
   axisId?: AxisId;
   position?: "top" | "bottom" | "left" | "right" | "none";
 }
