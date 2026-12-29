@@ -169,6 +169,7 @@ interface CommonChartProps {
   desc?: string;
   hideLegend?: boolean;
   loading?: boolean;
+  localeText?: { loading?: string; noData?: string };
   grid?: { vertical?: boolean; horizontal?: boolean };
   /** Nothing moves yet, with or without it. */
   skipAnimation?: boolean;
@@ -292,6 +293,7 @@ export interface PieSeries {
   innerRadius?: number | string;
   outerRadius?: number | string;
   /** How far from the center the labels of the slices stand, in pixels. */
+  arcLabelMinAngle?: number;
   arcLabelRadius?: number | string;
   /** What the slices write: their name, their value, or whatever a function says. */
   arcLabel?:

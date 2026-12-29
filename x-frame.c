@@ -947,15 +947,40 @@ zx_value x_grid(XFrame *frame) {
 }
 
 /* What stands in a chart without values. */
-zx_value x_overlay(XFrame *frame, int empty) {
-  const int loading = zxv_truth(chart_get(frame->props, "loading"));
+static zx_value overlay_at(zx_value props, int empty, double x, double y) {
+  const int loading = zxv_truth(chart_get(props, "loading"));
   if (!loading && !empty) {
     return zxv_undefined();
   }
+  /* MUI 9.20 passes radar localeText to the surface, outside the provider. */
+  zx_value locale = x_missing(chart_get(props, "radar"))
+                        ? chart_get(props, "localeText")
+                        : zxv_undefined();
+  zx_value message =
+      loading ? x_or(chart_get(locale, "loading"), zxv_string("Loading data…"))
+              : x_or(chart_get(locale, "noData"), zxv_string("No data to display"));
   XText style = {14, 400, 0, "middle", "middle", "MuiChartsOverlay", zxv_undefined()};
-  return x_text(style,
-                zxv_string(loading ? "Loading data\xe2\x80\xa6" : "No data to display"),
-                (frame->left + frame->right) / 2, (frame->top + frame->bottom) / 2);
+  return x_text(style, message, x, y);
+}
+
+zx_value x_overlay(XFrame *frame, int empty) {
+  return overlay_at(frame->props, empty, (frame->left + frame->right) / 2,
+                    (frame->top + frame->bottom) / 2);
+}
+
+void x_polar_overlay(zx_value props, zx_value nodes, double x, double y) {
+  zx_value series = chart_get(props, "series");
+  int empty = 1;
+  for (size_t i = 0; i < chart_count(series); i++) {
+    if (chart_count(chart_get(u_at(series, i), "data"))) {
+      empty = 0;
+      break;
+    }
+  }
+  zx_value overlay = overlay_at(props, empty, x, y);
+  if (!x_missing(overlay)) {
+    u_push(nodes, overlay);
+  }
 }
 
 zx_value x_series_id(zx_value series, size_t index) {

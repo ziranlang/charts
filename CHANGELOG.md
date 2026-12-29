@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Show loading and empty overlays on pie and radar charts, localize supported overlays and hide labels on narrow pie slices.
 - Draw custom SVG children and legend symbols across X Charts.
 - Order large stacks faster while keeping tied series in input order.
 - Plot positive values on logarithmic X Charts axes with matching ticks and grid lines.

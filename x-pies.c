@@ -266,6 +266,7 @@ static zx_value draw_pies(zx_value self, zx_value args) {
     const double room = (end - start) - chart_count(data) * pad;
     const double share = total ? room / total : 0;
     zx_value arcs = zxv_array(), texts = zxv_array();
+    const double minimum = x_number(series, "arcLabelMinAngle", 0);
     double at = start;
     for (size_t j = 0; j < chart_count(data); j++) {
       zx_value item = u_at(data, j);
@@ -288,7 +289,9 @@ static zx_value draw_pies(zx_value self, zx_value args) {
       u_set(text, "className", zxv_string("MuiPieChart-arcLabel"));
       u_set(text, "text-anchor", zxv_string("middle"));
       u_set(text, "dominant-baseline", zxv_string("middle"));
-      zx_value written = slice_label_text(series, item, value);
+      zx_value written = (to - at) * (180 / M_PI) < minimum
+                             ? zxv_undefined()
+                             : slice_label_text(series, item, value);
       u_push(texts, u_element(zxv_string("text"), text,
                               x_missing(written) ? zxv_array() : zxv_list(written)));
       at = to;
@@ -314,6 +317,7 @@ static zx_value draw_pies(zx_value self, zx_value args) {
   for (size_t i = 0; i < u_length(names); i++) {
     u_push(nodes, u_at(names, i));
   }
+  x_polar_overlay(props, nodes, left + drawing_w / 2, top + drawing_h / 2);
   zx_value svg = x_svg_layer(props, nodes);
   ChartText box = {zxv_undefined(), 0};
   chart_append(&box, "0 0 ");

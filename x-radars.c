@@ -369,6 +369,7 @@ static zx_value draw_radars(zx_value self, zx_value args) {
     u_push(nodes, u_at(marks, i));
   }
   free(scales);
+  x_polar_overlay(props, nodes, cx, cy);
   zx_value svg = x_svg_layer(props, nodes);
   ChartText box = {zxv_undefined(), 0};
   chart_append(&box, "0 0 ");

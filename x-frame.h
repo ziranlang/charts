@@ -56,6 +56,7 @@ zx_value x_grid(XFrame *frame);
 zx_value x_grid_with(XFrame *frame, int vertical, int horizontal);
 zx_value x_axes(XFrame *frame);
 zx_value x_draw_axis(XFrame *frame, XAxis *axis);
+void x_polar_overlay(zx_value props, zx_value nodes, double x, double y);
 zx_value x_overlay(XFrame *frame, int empty);
 zx_value x_series_id(zx_value series, size_t index);
 zx_value x_svg_layer(zx_value props, zx_value nodes);
