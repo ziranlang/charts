@@ -540,6 +540,12 @@ static zx_value pick_slice(zx_value self, zx_value args, int click) {
       zx_value item =
           zxv_record("type", zxv_string("pie"), "seriesId", u_get(ring, "id"),
                      "dataIndex", u_get(slice, "dataIndex"));
+      if (click) {
+        x_focus_select(u_at(self, 0), u_get(ring, "id"), u_num(slice, "dataIndex"));
+        if (!u_is_function(chart_get(u_at(self, 0), "onItemClick"))) {
+          return zxv_undefined();
+        }
+      }
       return click ? zxv_call3(chart_get(u_at(self, 0), "onItemClick"), event, item,
                                slice)
                    : x_hover_change(u_at(self, 0), item);
@@ -583,7 +589,8 @@ static zx_value draw_pies(zx_value self, zx_value args) {
   zx_value focus = chart_at(self, 3), current = chart_get(focus, "current");
   zx_value click = chart_get(props, "onItemClick");
   int hover = u_is_function(chart_get(props, "__setItemHover"));
-  int interactive = hover || u_is_function(click);
+  int interactive =
+      hover || u_is_function(click) || !x_missing(chart_get(props, "__keyboard"));
   zx_value rings = interactive ? zxv_array() : zxv_undefined();
   XHighlight highlight = x_highlight(props, "pie");
   zx_value all_series = chart_get(props, "series"), roots = zxv_array(),
@@ -679,6 +686,21 @@ static zx_value draw_pies(zx_value self, zx_value args) {
         u_set(focus, "tipSlice", item);
       }
       if (focused) {
+        if (!x_missing(chart_get(focus, "visible")) && !arc.hidden) {
+          zx_value ring = u_node("path", "MuiPieChart-focusIndicator", zxv_array());
+          u_attr(ring, "d", u_get(drawn, "d"));
+          u_attr(ring, "data-index", zxv_number(j));
+          u_attr(ring, "stroke", zxv_string("currentColor"));
+          u_attr(ring, "fill", zxv_string("transparent"));
+          u_attr(ring, "stroke-width", zxv_number(3));
+          u_attr(ring, "pointer-events", zxv_string("none"));
+          ChartText offset = {zxv_undefined(), 0};
+          chart_append(&offset, "translate(");
+          chart_append_point(&offset, cx, ", ", cy);
+          chart_append(&offset, ")");
+          u_attr(ring, "transform", chart_finish(&offset));
+          u_set(focus, "indicator", ring);
+        }
         u_set(focus, "slice", item);
       }
       if (interactive && !arc.hidden && fabs(to - at) > 1e-12) {
@@ -741,7 +763,7 @@ static zx_value draw_pies(zx_value self, zx_value args) {
   }
   x_polar_overlay(props, nodes, left + drawing_w / 2, top + drawing_h / 2);
   zx_value svg = x_svg_layer(props, nodes);
-  if (u_is_function(click)) {
+  if (u_is_function(click) || !x_missing(chart_get(props, "__keyboard"))) {
     u_attr(svg, "onClick",
            zxv_bind(click_slice, zxv_list(props, rings, u_at(self, 1))));
   }

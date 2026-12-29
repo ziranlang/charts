@@ -194,7 +194,12 @@ static zx_value scatter_pick(zx_value self, zx_value event) {
 static zx_value scatter_click(zx_value self, zx_value args) {
   zx_value event = u_at(args, 0), item = scatter_pick(self, event);
   if (!x_missing(item)) {
-    return zxv_call2(chart_get(u_at(self, 0), "onItemClick"), event, item);
+    zx_value props = u_at(self, 0);
+    x_focus_select(props, u_get(item, "seriesId"), u_num(item, "dataIndex"));
+    if (!zxv_truth(chart_get(props, "disableHitArea")) &&
+        u_is_function(chart_get(props, "onItemClick"))) {
+      return zxv_call2(chart_get(props, "onItemClick"), event, item);
+    }
   }
   return zxv_undefined();
 }
@@ -239,7 +244,11 @@ static zx_value draw_scatters(zx_value self, zx_value args) {
   const int direct = zxv_truth(chart_get(props, "disableHitArea"));
   const int hover = u_is_function(chart_get(props, "__setItemHover"));
   zx_value hits = zxv_undefined();
-  if (hover || (u_is_function(click) && !direct)) {
+  zx_value focus = chart_get(props, "__keyboard"),
+           visible = chart_get(focus, "visible");
+  int focus_series = x_missing(visible) ? -1 : u_int(visible, 0),
+      focus_row = x_missing(visible) ? -1 : u_int(visible, 1);
+  if (!x_missing(focus) || hover || (u_is_function(click) && !direct)) {
     size_t count = 0;
     for (size_t i = 0; i < chart_count(all); i++) {
       count += chart_count(chart_get(u_at(all, i), "data"));
@@ -307,6 +316,10 @@ static zx_value draw_scatters(zx_value self, zx_value args) {
           down >= frame.top && down <= frame.bottom) {
         scatter_add(hits, along, down, sizes && sizes->sizes.count ? radius : size,
                     series_id, j, i);
+      }
+      if ((int)i == focus_series && (int)j == focus_row) {
+        double r = radius + 3;
+        x_focus_rect(focus, along - r, down - r, 2 * r, 2 * r);
       }
       if (!u_is_finite(radius) || radius <= 0) {
         continue;
@@ -380,7 +393,7 @@ static zx_value draw_scatters(zx_value self, zx_value args) {
         props, u_at(self, 1), hits, zxv_number(frame.left), zxv_number(frame.top),
         zxv_number(frame.right), zxv_number(frame.bottom),
         direct ? zxv_string("item") : chart_get(props, "hitAreaRadius"));
-    if (!direct && u_is_function(click)) {
+    if (!x_missing(focus) || (!direct && u_is_function(click))) {
       u_attr(svg, "onClick", zxv_bind(scatter_click, captured));
     }
     if (hover) {

@@ -309,6 +309,7 @@ export interface ChartsLegendProps {
 interface CommonChartProps {
   sx?: ChartSx;
   disableKeyboardNavigation?: boolean;
+  focusItemOnClick?: boolean;
   experimentalFeatures?: { keyboardActivation?: boolean };
   highlightedItem?: {
     type?: "bar" | "line" | "scatter" | "pie" | "radar";

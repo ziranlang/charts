@@ -323,11 +323,7 @@ static zx_value round_bar(XBar bar, const XBarMask *mask, int level, double radi
   return chart_finish(&path);
 }
 
-static zx_value bar_hover(zx_value self, zx_value args) {
-  zx_value event = u_at(args, 0), box = chart_bounds(u_at(self, 1)),
-           hits = u_at(self, 2);
-  double x = u_num(event, "clientX") - x_number(box, "x", 0),
-         y = u_num(event, "clientY") - x_number(box, "y", 0);
+static zx_value bar_at(zx_value hits, double x, double y) {
   for (size_t i = u_length(hits); i > 0; i--) {
     zx_value hit = u_at(hits, i - 1);
     if (x < u_at_number(hit, 0) || x > u_at_number(hit, 2) || y < u_at_number(hit, 1) ||
@@ -336,12 +332,23 @@ static zx_value bar_hover(zx_value self, zx_value args) {
     }
     zx_value outline = u_at(hit, 4);
     if (u_is_undefined(outline) || x_path_hit(outline, x, y, 1, 0)) {
-      return x_hover_change(u_at(self, 0),
-                            zxv_record("type", zxv_string("bar"), "seriesId",
-                                       u_at(hit, 5), "dataIndex", u_at(hit, 6)));
+      return zxv_record("type", zxv_string("bar"), "seriesId", u_at(hit, 5),
+                        "dataIndex", u_at(hit, 6));
     }
   }
-  return x_hover_change(u_at(self, 0), zxv_null());
+  return zxv_null();
+}
+
+static zx_value bar_pick(zx_value hits, zx_value args) {
+  return bar_at(hits, u_at_number(args, 0), u_at_number(args, 1));
+}
+
+static zx_value bar_hover(zx_value self, zx_value args) {
+  zx_value event = u_at(args, 0), box = chart_bounds(u_at(self, 1)),
+           hits = u_at(self, 2);
+  double x = u_num(event, "clientX") - x_number(box, "x", 0),
+         y = u_num(event, "clientY") - x_number(box, "y", 0);
+  return x_hover_change(u_at(self, 0), bar_at(hits, x, y));
 }
 
 static zx_value bar_leave(zx_value props, zx_value args) {
@@ -480,6 +487,9 @@ static zx_value draw_bars(XFrame *frame, XStacks *stacks, int level, zx_value hi
                         ? chart_allocate(stacks->groups * stacks->length, sizeof *masks)
                         : NULL;
   size_t *starts = chart_allocate(stacks->count + 1, sizeof *starts);
+  zx_value focus = chart_get(frame->props, "__keyboard"),
+           visible = chart_get(focus, "visible");
+  size_t active = x_missing(visible) ? stacks->count : (size_t)u_int(visible, 0);
   size_t count = 0;
   for (size_t i = 0; i < stacks->count; i++) {
     XSeries *series = &stacks->series[i];
@@ -487,9 +497,15 @@ static zx_value draw_bars(XFrame *frame, XStacks *stacks, int level, zx_value hi
     if (!series->count) {
       continue;
     }
+    size_t selected =
+        i == active && !series->hidden ? (size_t)u_int(visible, 1) : series->count;
     const XBarLayout layout = bar_layout(frame, stacks, series, level);
     for (size_t j = 0; j < series->count; j++) {
       if (place(frame, &layout, series, j, level, &bars[count])) {
+        if (j == selected) {
+          XBar b = bars[count];
+          x_focus_rect(focus, b.x - 3, b.y - 3, b.width + 6, b.height + 6);
+        }
         if (masks) {
           include_bar(&masks[series->group * stacks->length + j], &bars[count]);
         }
@@ -567,8 +583,10 @@ static zx_value draw(zx_value self, zx_value args) {
   for (size_t i = 0; i < stacks.count; i++) {
     empty &= !stacks.series[i].count;
   }
-  zx_value hits =
-      u_is_function(chart_get(props, "__setItemHover")) ? zxv_array() : zxv_undefined();
+  zx_value keyboard = chart_get(props, "__keyboard");
+  int hover = u_is_function(chart_get(props, "__setItemHover"));
+  int pick = stacks.count > 1 && !x_missing(keyboard);
+  zx_value hits = hover || pick ? zxv_array() : zxv_undefined();
   zx_value nodes = zxv_list(x_grid(&frame), draw_bars(&frame, &stacks, level, hits));
   zx_value overlay = x_overlay(&frame, empty), axes = x_axes(&frame);
   if (!u_is_undefined(overlay)) {
@@ -583,7 +601,10 @@ static zx_value draw(zx_value self, zx_value args) {
   chart_append_point(&box, frame.width, " ", frame.height);
   x_gradients(&frame, nodes);
   zx_value svg = x_svg_layer(props, nodes);
-  if (!u_is_undefined(hits)) {
+  if (pick) {
+    u_set(keyboard, "pick", zxv_bind(bar_pick, hits));
+  }
+  if (hover) {
     zx_value move = zxv_bind(bar_hover, zxv_list(props, u_at(self, 1), hits));
     x_hover_events(props, svg, move, zxv_bind(bar_leave, props));
   }

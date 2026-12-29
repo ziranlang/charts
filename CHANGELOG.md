@@ -6,7 +6,7 @@
 - Show item and axis tooltips with formatted values, sorting, custom classes and controlled selections.
 - Highlight line and radar series on hover, report line tooltip changes and select radar axes by click or keyboard.
 - Style charts, axes and legends with sx and share a generated color palette across each draw.
-- Navigate charts by keyboard, hear formatted values and opt into Enter and Space activation.
+- Click to focus a chart item, show its outline with focusItemOnClick and continue by keyboard. Hear formatted values and opt into Enter and Space activation.
 - Update bar, pie and scatter highlights and tooltips on hover. Pick pie slices faster and limit scatter hit areas.
 - Follow bar, line and scatter axes on hover, report clicked values and find rows faster on ordered axes.
 - Show minor log ticks and SI labels. Use `baseline: "min"` for bars on a logarithmic axis.

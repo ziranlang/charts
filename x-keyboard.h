@@ -138,12 +138,50 @@ static int hidden_slice(zx_value props, zx_value id, int row) {
   return 0;
 }
 
+/* Pointer focus can be held without showing the indicator. Keyboard navigation
+ * reveals it, and Tab leaves the selected item available for the next visit. */
+static int focus_visible(zx_value current) {
+  return !x_missing(current) && !zxv_truth(chart_at(current, 2));
+}
+
+static int focus_series(zx_value props, zx_value focus, zx_value id, size_t row) {
+  zx_value all = chart_get(props, "series"), current = chart_get(focus, "current");
+  size_t count = chart_count(all);
+  int pie = u_is(chart_get(focus, "kind"), "pie"), axis = x_missing(id);
+  /* A click along the axis keeps the active series if it still has this row.
+   * Check it first, then search in display order if the item changed. */
+  size_t preferred = x_missing(current) ? count : (size_t)u_int(current, 0);
+  for (size_t at = 0; at <= count; at++) {
+    size_t i = at ? at - 1 : preferred;
+    if (i >= count || (at && i == preferred)) {
+      continue;
+    }
+    zx_value series = u_at(all, i), key = x_series_id(series, i);
+    if ((axis || zxv_equal(id, key)) && row < (size_t)focus_length(props, series) &&
+        (pie || !x_series_hidden(props, key))) {
+      return (int)i;
+    }
+  }
+  return -1;
+}
+
+static zx_value hide_focus(zx_value state, zx_value args) {
+  (void)args;
+  zx_value current = u_at(state, 0);
+  if (focus_visible(current)) {
+    zxv_call1(u_at(state, 1),
+              zxv_list(u_at(current, 0), u_at(current, 1), zxv_boolean(1)));
+    return zxv_boolean(1);
+  }
+  return zxv_boolean(0);
+}
+
 /* Activation is opt-in. The topmost rendered mark has priority over a
  * line or area, and a pie returns the same slice detail as a pointer click. */
 static zx_value key_activate(zx_value self, zx_value event) {
   zx_value props = u_at(self, 0), kind = u_at(self, 1),
            current = u_at(u_at(self, 2), 0);
-  if (x_missing(current) || zxv_truth(chart_get(event, "repeat")) ||
+  if (!focus_visible(current) || zxv_truth(chart_get(event, "repeat")) ||
       !zxv_truth(
           chart_get(chart_get(props, "experimentalFeatures"), "keyboardActivation"))) {
     return zxv_boolean(0);
@@ -279,7 +317,8 @@ static zx_value chart_key_move(zx_value self, zx_value args) {
       }
     }
   }
-  if (x_missing(current) || index != u_int(current, 0) || row != u_int(current, 1)) {
+  if (!focus_visible(current) || index != u_int(current, 0) ||
+      row != u_int(current, 1)) {
     zxv_call1(u_at(state, 1), zxv_list(zxv_number(index), zxv_number(row)));
   }
   return zxv_boolean(1);
@@ -298,6 +337,8 @@ static void chart_keyboard(zx_value props, zx_value state, zx_value kind, zx_val
   }
   zx_value proxy = u_node("div", "MuiCharts-keyboard", zxv_array());
   u_attr(proxy, "role", zxv_string(zxv_truth(message) ? "img" : "none"));
+  u_attr(proxy, "id", chart_get(focus, "id"));
+  u_attr(proxy, "onBlurCapture", zxv_bind(hide_focus, state));
   u_attr(proxy, "tabIndex", zxv_number(0));
   u_attr(proxy, "onKeyDown",
          zxv_bind(chart_key_move, zxv_list(props, kind, state, focus)));
@@ -316,7 +357,6 @@ static void chart_keyboard(zx_value props, zx_value state, zx_value kind, zx_val
   if (zxv_truth(message)) {
     zx_value label = chart_id(id, "-voice");
     u_attr(status, "id", label);
-    u_attr(proxy, "aria-hidden", zxv_string("false"));
     u_attr(proxy, "aria-labelledby", label);
   }
   u_push(nodes, status);

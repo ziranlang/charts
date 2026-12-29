@@ -603,6 +603,16 @@ static zx_value mark_at(zx_value sets, double x, double y) {
   return zxv_undefined();
 }
 
+static zx_value line_pick(zx_value sets, zx_value args) {
+  double x = u_at_number(args, 0), y = u_at_number(args, 1);
+  zx_value item = mark_at(u_at(sets, 0), x, y);
+  if (!x_missing(item)) {
+    return item;
+  }
+  zx_value hit = path_at(u_at(sets, 1), x, y);
+  return x_missing(hit) ? zxv_null() : zxv_record("seriesId", u_at(hit, 1));
+}
+
 static zx_value line_hover(zx_value self, zx_value args) {
   zx_value event = u_at(args, 0), box = chart_bounds(u_at(self, 1));
   double x = u_num(event, "clientX") - x_number(box, "x", 0),
@@ -1237,7 +1247,9 @@ static zx_value draw_lines(zx_value self, zx_value args) {
    * leave out. */
   XPlots plots = {zxv_undefined(), NULL};
   int hover = u_is_function(chart_get(props, "__setItemHover"));
-  if (hover || u_is_function(chart_get(props, "onAreaClick")) ||
+  zx_value keyboard = chart_get(props, "__keyboard");
+  int pick = stacks.count > 1 && !x_missing(keyboard);
+  if (pick || hover || u_is_function(chart_get(props, "onAreaClick")) ||
       u_is_function(chart_get(props, "onLineClick"))) {
     plots.hits = zxv_array();
   } else if (has_areas) {
@@ -1259,9 +1271,27 @@ static zx_value draw_lines(zx_value self, zx_value args) {
   for (size_t i = 0; i < u_length(axes); i++) {
     u_push(nodes, u_at(axes, i));
   }
-  zx_value sets = hover ? zxv_array() : zxv_undefined();
+  zx_value sets = hover || pick ? zxv_array() : zxv_undefined();
   u_push(nodes, mark_plot(&frame, &stacks, sets, chart_at(self, 3)));
+  if (pick) {
+    u_set(keyboard, "pick", zxv_bind(line_pick, zxv_list(sets, plots.hits)));
+  }
   line_highlights(&frame, &stacks, nodes);
+  zx_value focus = chart_at(self, 3), visible = chart_get(focus, "visible");
+  if (!x_missing(visible)) {
+    size_t i = u_int(visible, 0), row = u_int(visible, 1);
+    if (i < stacks.count) {
+      XSeries *series = &stacks.series[i];
+      double value;
+      if (!series->hidden && row < series->count && x_value(series, row, &value)) {
+        double x = level_place(&frame.x[series->x], row),
+               y = x_place(frame.y[series->y].scale, series->end[row]);
+        if (u_is_finite(x) && u_is_finite(y)) {
+          x_focus_rect(focus, x - 6, y - 6, 12, 12);
+        }
+      }
+    }
+  }
   ChartText box = {zxv_undefined(), 0};
   chart_append(&box, "0 0 ");
   chart_append_point(&box, frame.width, " ", frame.height);

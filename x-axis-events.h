@@ -216,6 +216,24 @@ static zx_value axis_event(zx_value self, zx_value args) {
          y = u_num(event, "clientY") - x_number(box, "y", 0);
   zx_value xs = u_get(context, "x"), ys = u_get(context, "y");
   if (action == AXIS_CLICK) {
+    zx_value keyboard = chart_get(props, "__keyboard");
+    if (!x_missing(keyboard) && !u_is(chart_get(keyboard, "kind"), "scatter") &&
+        x >= u_num(context, "left") && x <= u_num(context, "right") &&
+        y >= u_num(context, "top") && y <= u_num(context, "bottom")) {
+      int horizontal = u_is(chart_get(keyboard, "kind"), "bar") && x_layout(props);
+      int selected = axis_row(chart_at(horizontal ? ys : xs, 0), horizontal ? y : x);
+      zx_value pick = chart_get(keyboard, "pick");
+      zx_value item = u_is_function(pick)
+                          ? zxv_call2(pick, zxv_number(x), zxv_number(y))
+                          : zxv_undefined();
+      selected = (int)x_number(item, "dataIndex", selected);
+      if (selected >= 0) {
+        x_focus_select(props, chart_get(item, "seriesId"), selected);
+      }
+    }
+    if (!u_is_function(chart_get(props, "onAxisClick"))) {
+      return zxv_undefined();
+    }
     zx_value axis = chart_at(xs, 0);
     int row = axis_row(axis, x), vertical = row < 0;
     if (vertical) {
@@ -262,13 +280,14 @@ static zx_value axis_event(zx_value self, zx_value args) {
 
 void x_axis_events(XFrame *frame, zx_value svg, XStacks *stacks) {
   zx_value props = frame->props;
-  int click = u_is_function(chart_get(props, "onAxisClick")),
+  int click = u_is_function(chart_get(props, "onAxisClick")) ||
+              (stacks && !x_missing(chart_get(props, "__keyboard"))),
       hover = u_is_function(chart_get(props, "__setAxisHover"));
   if (!click && !hover) {
     return;
   }
   zx_value series = zxv_array();
-  if (click && stacks) {
+  if (u_is_function(chart_get(props, "onAxisClick")) && stacks) {
     for (size_t i = 0; i < stacks->count; i++) {
       XSeries *s = &stacks->series[i];
       u_push(series, zxv_list(s->config, s->id, s->data));

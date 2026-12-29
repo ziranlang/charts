@@ -21,6 +21,42 @@ double x_number(zx_value props, const char *name, double otherwise) {
   return zxv_is_number(value) ? zxv_as_number(value) : otherwise;
 }
 
+void x_focus_select(zx_value props, zx_value id, size_t row) {
+  zx_value focus = chart_get(props, "__keyboard");
+  if (x_missing(focus)) {
+    return;
+  }
+  zx_value current = chart_get(focus, "current");
+  int selected = focus_series(props, focus, id, row);
+  if (selected < 0) {
+    return;
+  }
+  int visible =
+      zxv_truth(chart_get(props, "focusItemOnClick")) || focus_visible(current);
+  zxv_focus(u_get(focus, "id"));
+  if (x_missing(current) || u_int(current, 0) != selected ||
+      u_int(current, 1) != (int)row || focus_visible(current) != visible) {
+    zxv_call1(u_get(focus, "set"),
+              zxv_list(zxv_number(selected), zxv_number(row), zxv_boolean(!visible)));
+  }
+}
+
+void x_focus_rect(zx_value focus, double x, double y, double width, double height) {
+  zx_value rect = u_node("rect", "MuiCharts-focusIndicator", zxv_array());
+  zx_value attrs = u_get(rect, "props");
+  u_number(attrs, "x", x);
+  u_number(attrs, "y", y);
+  u_number(attrs, "width", width);
+  u_number(attrs, "height", height);
+  u_number(attrs, "rx", 3);
+  u_number(attrs, "ry", 3);
+  u_set(attrs, "stroke", zxv_string("currentColor"));
+  u_number(attrs, "stroke-width", 2);
+  u_set(attrs, "fill", zxv_string("none"));
+  u_set(attrs, "pointer-events", zxv_string("none"));
+  u_set(focus, "indicator", rect);
+}
+
 static int item_trigger(zx_value kind, zx_value trigger) {
   return u_is(trigger, "item") ||
          (x_missing(trigger) && (u_is(kind, "pie") || u_is(kind, "scatter")));
@@ -74,7 +110,8 @@ void x_hover_events(zx_value props, zx_value svg, zx_value move, zx_value leave)
   u_attr(svg, "onPointerLeave", leave);
   /* ZX captures a pointer with a down handler. Leave the press available to
    * the axis and mark click handlers when the chart provides either. */
-  if (!u_is_function(chart_get(props, "onAxisClick")) &&
+  if (x_missing(chart_get(props, "__keyboard")) &&
+      !u_is_function(chart_get(props, "onAxisClick")) &&
       !u_is_function(chart_get(props, "onItemClick")) &&
       !u_is_function(chart_get(props, "onAreaClick")) &&
       !u_is_function(chart_get(props, "onLineClick")) &&
@@ -1905,10 +1942,21 @@ zx_value x_chart_custom(zx_value props, zx_value hooks, zx_value kind, XDraw dra
   zx_value style = zxv_concat(zxv_string("width:"), pixels_or_all(props, "width"));
   style = zxv_concat(u_suffix(style, ";height:"), pixels_or_all(props, "height"));
   zx_value state = zxv_call1(u_get(hooks, "state"), zxv_null());
-  zx_value focus = x_missing(u_at(state, 0)) ||
-                           zxv_truth(chart_get(props, "disableKeyboardNavigation"))
-                       ? zxv_undefined()
-                       : zxv_record("current", u_at(state, 0));
+  zx_value focus = zxv_undefined();
+  if (!x_missing(kind) && !zxv_truth(chart_get(props, "disableKeyboardNavigation"))) {
+    zx_value current = u_at(state, 0);
+    focus = zxv_record("current", current, "kind", kind, "id",
+                       chart_id(id, "-keyboard"), "set", u_at(state, 1));
+    if (focus_visible(current)) {
+      u_set(focus, "visible", current);
+    }
+    if (!zxv_truth(chart_get(props, "loading"))) {
+      zx_value own = zxv_object();
+      copy_fields(own, props);
+      u_set(own, "__keyboard", focus);
+      props = own;
+    }
+  }
   if (pie) {
     zx_value item = chart_get(props, "tooltipItem");
     if (u_is_undefined(item)) {
@@ -1922,6 +1970,10 @@ zx_value x_chart_custom(zx_value props, zx_value hooks, zx_value kind, XDraw dra
     }
   }
   zx_value layers = draw(zxv_list(props, id, u_at(size, 0), focus), zxv_undefined());
+  zx_value indicator = chart_get(focus, "indicator");
+  if (!x_missing(indicator) && chart_count(layers)) {
+    u_push(u_get(u_at(layers, 0), "children"), indicator);
+  }
   chart_keyboard(props, state, kind, id, layers, focus);
   zx_value tooltip = x_tooltip(props, kind, chart_get(focus, "tipSlice"));
   if (!x_missing(tooltip)) {

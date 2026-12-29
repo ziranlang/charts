@@ -85,6 +85,8 @@ zx_value x_svg_layer(zx_value props, zx_value nodes);
 zx_value x_radar_axis(zx_value props, zx_value event, size_t row);
 zx_value x_hover(zx_value props, zx_value hooks, zx_value kind);
 zx_value x_tooltip(zx_value props, zx_value kind, zx_value slice);
+void x_focus_select(zx_value props, zx_value id, size_t row);
+void x_focus_rect(zx_value focus, double x, double y, double width, double height);
 void x_hover_events(zx_value props, zx_value svg, zx_value move, zx_value leave);
 zx_value x_hover_change(zx_value props, zx_value item);
 zx_value x_visibility(zx_value props, zx_value hooks, const char *type);
