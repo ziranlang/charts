@@ -1351,8 +1351,94 @@ static zx_value legend_props(zx_value props) {
   return chart_get(chart_get(props, "slotProps"), "legend");
 }
 
+/* Pie legend entries address a row. Scatter and radar entries address a series. */
+static int visibility_matches(zx_value item, zx_value id, zx_value row) {
+  return zxv_equal(chart_get(item, "seriesId"), id) &&
+         (x_missing(row) || zxv_equal(chart_get(item, "dataIndex"), row));
+}
+
+int x_series_hidden(zx_value props, zx_value id) {
+  zx_value items = chart_get(props, "hiddenItems");
+  for (size_t i = 0; i < chart_count(items); i++) {
+    if (visibility_matches(u_at(items, i), id, zxv_undefined())) {
+      return 1;
+    }
+  }
+  return 0;
+}
+
+static zx_value toggle_visibility(zx_value self, zx_value args) {
+  zx_value type = u_at(self, 0), items = u_at(self, 1), setter = u_at(self, 2),
+           change = u_at(self, 3);
+  zx_value id = u_at(args, 0), row = u_at(args, 1), next = zxv_array();
+  int found = 0;
+  for (size_t i = 0; i < chart_count(items); i++) {
+    zx_value item = u_at(items, i);
+    if (visibility_matches(item, id, row)) {
+      found = 1;
+      continue;
+    }
+    zx_value entry = zxv_record("type", type, "seriesId", chart_get(item, "seriesId"));
+    if (u_is(type, "pie")) {
+      u_set(entry, "dataIndex", chart_get(item, "dataIndex"));
+    }
+    u_push(next, entry);
+  }
+  if (!found) {
+    zx_value entry = zxv_record("type", type, "seriesId", id);
+    if (!x_missing(row)) {
+      u_set(entry, "dataIndex", row);
+    }
+    u_push(next, entry);
+  }
+  if (u_is_function(setter)) {
+    zxv_call1(setter, next);
+  }
+  if (u_is_function(change)) {
+    zxv_call1(change, next);
+  }
+  return zxv_undefined();
+}
+
+zx_value x_visibility(zx_value props, zx_value hooks, const char *type) {
+  /* MUI 9.20 RadarChart forwards visibility props to ChartsSurface. Only
+   * its legend changes visibility inside the radar provider. */
+  const int radar = !strcmp(type, "radar");
+  zx_value initial = radar ? zxv_undefined() : chart_get(props, "initialHiddenItems");
+  zx_value state = zxv_call1(u_get(hooks, "state"), initial);
+  zx_value controlled = radar ? zxv_undefined() : chart_get(props, "hiddenItems");
+  zx_value items = x_or(controlled, u_at(state, 0));
+  const int toggle =
+      zxv_truth(chart_get(legend_props(props), "toggleVisibilityOnClick"));
+  if (!toggle && !chart_count(items) && x_missing(chart_get(props, "hiddenItems"))) {
+    return props;
+  }
+  zx_value own = zxv_object(), keys = zxv_keys(props);
+  for (size_t i = 0; i < chart_count(keys); i++) {
+    zx_value key = u_at(keys, i);
+    zxv_set(own, key, zxv_get(props, key));
+  }
+  u_set(own, "hiddenItems", items);
+  if (toggle) {
+    zx_value setter = x_missing(controlled) ? u_at(state, 1) : zxv_undefined();
+    u_set(own, "__toggleVisibility",
+          zxv_bind(toggle_visibility,
+                   zxv_list(zxv_string(type), items, setter,
+                            radar ? zxv_undefined()
+                                  : chart_get(props, "onHiddenItemsChange"))));
+  }
+  return own;
+}
+
 static zx_value legend_click(zx_value self, zx_value args) {
-  return zxv_call3(u_at(self, 0), u_at(args, 0), u_at(self, 1), u_at(self, 2));
+  zx_value click = u_at(self, 0), context = u_at(self, 1), toggle = u_at(self, 3);
+  if (u_is_function(click)) {
+    zxv_call3(click, u_at(args, 0), context, u_at(self, 2));
+  }
+  if (u_is_function(toggle)) {
+    zxv_call2(toggle, chart_get(context, "seriesId"), chart_get(context, "dataIndex"));
+  }
+  return zxv_undefined();
 }
 
 /* The click index counts labelled entries. A slice also keeps its original
@@ -1362,10 +1448,15 @@ zx_value x_legend_entry(zx_value props, zx_value series_id, zx_value data_index,
                         zx_value class_name, int hidden) {
   zx_value options = legend_props(props), classes = chart_get(options, "classes");
   zx_value click = chart_get(options, "onItemClick");
+  zx_value toggle = chart_get(props, "__toggleVisibility");
+  int button = u_is_function(click) || u_is_function(toggle);
+  if (x_missing(data_index)) {
+    hidden = x_series_hidden(props, series_id);
+  }
   zx_value mark = x_legend_mark(type, color, class_name);
   zx_value text = u_node("span", "MuiChartsLabel-root", label);
   const int custom = u_is_object(classes);
-  zx_value entry = u_node(u_is_function(click) ? "button" : "div",
+  zx_value entry = u_node(button ? "button" : "div",
                           custom ? "" : "MuiChartsLegend-series", zxv_list(mark, text));
   zx_value item = u_node("li", custom ? "" : "MuiChartsLegend-item", entry);
   add_class(mark,
@@ -1382,13 +1473,13 @@ zx_value x_legend_entry(zx_value props, zx_value series_id, zx_value data_index,
   if (!x_missing(data_index)) {
     u_attr(item, "data-index", data_index);
   }
-  if (u_is_function(click)) {
+  if (button) {
     zx_value context =
         zxv_record("type", zxv_string("series"), "color", color, "label", label,
                    "seriesId", series_id, "dataIndex", data_index);
     u_attr(entry, "type", zxv_string("button"));
     u_attr(entry, "onClick",
-           zxv_bind(legend_click, zxv_list(click, context, zxv_number(index))));
+           zxv_bind(legend_click, zxv_list(click, context, zxv_number(index), toggle)));
   }
   return item;
 }

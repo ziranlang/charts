@@ -99,13 +99,25 @@ static void measure_points(XFrame *frame, zx_value all) {
     zx_value series = u_at(all, i), data = chart_get(series, "data");
     XAxis *xs = &frame->x[x_find_axis(frame, 0, chart_get(series, "xAxisId"))];
     XAxis *ys = &frame->y[x_find_axis(frame, 1, chart_get(series, "yAxisId"))];
+    int hidden = x_series_hidden(frame->props, x_series_id(series, i));
+    int include_x = !hidden || !u_is(chart_get(xs->config, "domainSeries"), "visible");
+    int include_y = !hidden || !u_is(chart_get(ys->config, "domainSeries"), "visible");
+    /* A hidden series can still set the domain of either axis. Only skip
+     * its data when neither axis needs it. */
+    if (!include_x && !include_y) {
+      continue;
+    }
     for (size_t j = 0; j < chart_count(data); j++) {
       zx_value point = u_at(data, j);
       double x = point_value(point, "x"), y = point_value(point, "y");
       if (u_is_finite(x) && u_is_finite(y) && (!xs->logarithmic || x > 0) &&
           (!ys->logarithmic || y > 0)) {
-        x_extend(xs, x, x);
-        x_extend(ys, y, y);
+        if (include_x) {
+          x_extend(xs, x, x);
+        }
+        if (include_y) {
+          x_extend(ys, y, y);
+        }
       }
     }
   }
@@ -214,6 +226,10 @@ static zx_value draw_scatters(zx_value self, zx_value args) {
   zx_value roots = zxv_array();
   for (size_t i = 0; i < chart_count(all); i++) {
     zx_value series = u_at(all, i), data = chart_get(series, "data");
+    if (x_series_hidden(props, x_series_id(series, i))) {
+      empty &= !chart_count(data);
+      continue;
+    }
     const double size = x_number(series, "markerSize", 4);
     zx_value class_name, color = x_color(props, series, i, &class_name);
     XAxis *names = &frame.x[x_find_axis(&frame, 0, chart_get(series, "xAxisId"))];
@@ -339,7 +355,7 @@ static zx_value draw_scatters(zx_value self, zx_value args) {
 }
 
 static zx_value scatter_chart(zx_value hooks, zx_value args) {
-  zx_value props = scatter_props(u_at(args, 0));
+  zx_value props = x_visibility(scatter_props(u_at(args, 0)), hooks, "scatter");
   return x_chart_custom(props, hooks, describe_scatters(props), draw_scatters,
                         "MuiChartsWrapper-root MuiScatterChart-wrapper", scatter_legend,
                         0);

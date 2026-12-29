@@ -546,18 +546,7 @@ static zx_value draw_pies(zx_value self, zx_value args) {
 }
 
 static zx_value pie_chart(zx_value hooks, zx_value args) {
-  zx_value props = u_at(args, 0);
-  zx_value initial =
-      zxv_call1(u_get(hooks, "state"), chart_get(props, "initialHiddenItems"));
-  if (x_missing(chart_get(props, "hiddenItems")) && chart_count(u_at(initial, 0))) {
-    zx_value own = zxv_object(), keys = zxv_keys(props);
-    for (size_t i = 0; i < chart_count(keys); i++) {
-      zx_value key = u_at(keys, i);
-      zxv_set(own, key, zxv_get(props, key));
-    }
-    u_set(own, "hiddenItems", u_at(initial, 0));
-    props = own;
-  }
+  zx_value props = x_visibility(u_at(args, 0), hooks, "pie");
   return x_chart_custom(props, hooks, describe_pies(props), draw_pies,
                         "MuiChartsWrapper-root MuiPieChart-wrapper", pie_legend, 1);
 }

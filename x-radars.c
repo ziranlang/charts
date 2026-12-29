@@ -353,6 +353,9 @@ static zx_value draw_radars(zx_value self, zx_value args) {
   }
   for (size_t i = 0; i < chart_count(all); i++) {
     zx_value series = u_at(all, i), data = chart_get(series, "data");
+    if (x_series_hidden(props, x_series_id(series, i))) {
+      continue;
+    }
     zx_value class_name, color = x_color(props, series, i, &class_name);
     zx_value getter = chart_get(series, "colorGetter");
     int state = x_emphasis(&highlight, i, -1);
@@ -440,7 +443,7 @@ static zx_value draw_radars(zx_value self, zx_value args) {
 }
 
 static zx_value radar_chart(zx_value hooks, zx_value args) {
-  zx_value props = u_at(args, 0);
+  zx_value props = x_visibility(u_at(args, 0), hooks, "radar");
   return x_chart(props, hooks, describe_radars(props), draw_radars,
                  "MuiChartsWrapper-root MuiRadarChart-wrapper");
 }

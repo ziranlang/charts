@@ -144,6 +144,7 @@ interface LinearAxis {
   scaleType?: "linear" | "log" | "point";
   min?: number;
   max?: number;
+  domainSeries?: "visible" | "all";
   domainLimit?: "nice" | "strict";
   tickNumber?: number;
   tickMinStep?: number;
@@ -226,6 +227,7 @@ export interface ChartsMargin {
 }
 
 export interface ChartsLegendProps {
+  toggleVisibilityOnClick?: boolean;
   direction?: "horizontal" | "vertical";
   className?: string;
   classes?: Partial<
@@ -465,6 +467,7 @@ interface PieVisibility {
 export interface PieChartProps extends CommonChartProps {
   hiddenItems?: readonly PieVisibility[];
   initialHiddenItems?: readonly PieVisibility[];
+  onHiddenItemsChange?: (items: PieItemIdentifier[]) => void;
   onItemClick?: (
     event: ClickEvent,
     item: PieItemIdentifier,
@@ -527,7 +530,16 @@ export interface ScatterItemIdentifier {
   dataIndex: number;
 }
 
-export interface ScatterChartProps extends CommonChartProps {
+interface SeriesVisibility<T extends string> {
+  hiddenItems?: readonly { type?: T; seriesId: SeriesId }[];
+  initialHiddenItems?: readonly { type?: T; seriesId: SeriesId }[];
+  onHiddenItemsChange?: (
+    items: { type: T; seriesId: SeriesId; dataIndex?: number }[]
+  ) => void;
+}
+
+export interface ScatterChartProps
+  extends CommonChartProps, SeriesVisibility<"scatter"> {
   onItemClick?: (event: ClickEvent, item: ScatterItemIdentifier) => void;
   zAxis?: readonly {
     id?: AxisId;
@@ -597,7 +609,7 @@ export interface RadarItemIdentifier {
   dataIndex: number;
 }
 
-export interface RadarChartProps extends CommonChartProps {
+export interface RadarChartProps extends CommonChartProps, SeriesVisibility<"radar"> {
   highlight?: "axis" | "series" | "none";
   onAreaClick?: (event: ClickEvent, item: RadarItemIdentifier) => void;
   onMarkClick?: (event: ClickEvent, item: RadarItemIdentifier) => void;
