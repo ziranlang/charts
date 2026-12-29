@@ -307,6 +307,24 @@ export interface ChartsLegendProps {
 }
 
 interface CommonChartProps {
+  seriesConfig?: Partial<
+    Record<
+      "bar" | "line" | "pie" | "scatter" | "radar",
+      {
+        getSeriesWithDefaultValues?: (
+          series: any,
+          index: number,
+          colors: string[],
+          theme: "light" | "dark"
+        ) => any;
+        seriesProcessor?: (
+          group: any,
+          dataset: readonly Row[] | undefined,
+          isItemVisible: (item: { seriesId: SeriesId }) => boolean
+        ) => { series: Record<string, unknown>; seriesOrder: SeriesId[] };
+      }
+    >
+  >;
   sx?: ChartSx;
   disableKeyboardNavigation?: boolean;
   focusItemOnClick?: boolean;
@@ -755,6 +773,7 @@ export interface RadarItemIdentifier {
 }
 
 export interface RadarChartProps extends CommonChartProps, SeriesVisibility<"radar"> {
+  apiRef?: { current: object | null };
   onAxisClick?: AxisHighlights["onAxisClick"];
   onHighlightChange?: (item: SeriesHover<"radar">) => void;
   highlight?: "axis" | "series" | "none";

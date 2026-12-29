@@ -1933,9 +1933,71 @@ static zx_value sized(zx_value self, zx_value args) {
   return zxv_boolean(1);
 }
 
+static zx_value item_visible(zx_value props, zx_value args) {
+  return zxv_boolean(!x_series_hidden(props, chart_get(u_at(args, 0), "seriesId")));
+}
+
+/* As in the MUI X 9.20 provider, initialize IDs and colors before grouping.
+ * Processed order controls both the plot and the legend. Radar has a separate
+ * provider that initializes its public API and owns its series configuration. */
+static zx_value process_series(zx_value props, zx_value kind) {
+  if (u_is(kind, "radar")) {
+    zx_value api = chart_get(props, "apiRef");
+    if (u_is_object(api) && x_missing(chart_get(api, "current"))) {
+      u_set(api, "current", zxv_object());
+    }
+    return props;
+  }
+  zx_value configs = chart_get(props, "seriesConfig");
+  if (x_missing(configs) || x_missing(kind)) {
+    return props;
+  }
+  zx_value config = zxv_get(configs, kind), source = chart_get(props, "series");
+  if (x_missing(config) || !chart_count(source)) {
+    return props;
+  }
+  zx_value colors = chart_get(props, "colors"),
+           defaults = chart_get(config, "getSeriesWithDefaultValues");
+  if (x_missing(colors)) {
+    colors = zxv_array();
+    for (size_t i = 0; i < 7; i++) {
+      zx_value cls;
+      u_push(colors, x_color(props, zxv_undefined(), i, &cls));
+    }
+  }
+  zx_value series = zxv_object(), order = zxv_array();
+  for (size_t i = 0; i < chart_count(source); i++) {
+    zx_value entry = zxv_record("type", kind);
+    copy_fields(entry, u_at(source, i));
+    if (u_is_function(defaults)) {
+      entry = zxv_call(defaults,
+                       zxv_list(entry, zxv_number(i), colors, zxv_string("light")));
+    }
+    zx_value id = x_series_id(entry, i);
+    zxv_set(series, zxv_to_string(id), entry);
+    u_push(order, id);
+  }
+  zx_value group = zxv_record("series", series, "seriesOrder", order),
+           processor = chart_get(config, "seriesProcessor");
+  if (u_is_function(processor)) {
+    group = x_or(zxv_call3(processor, group, chart_get(props, "dataset"),
+                           zxv_bind(item_visible, props)),
+                 group);
+  }
+  series = chart_get(group, "series");
+  order = chart_get(group, "seriesOrder");
+  zx_value out = zxv_array(), own = zxv_object();
+  for (size_t i = 0; i < chart_count(order); i++) {
+    u_push(out, zxv_get(series, zxv_to_string(u_at(order, i))));
+  }
+  copy_fields(own, props);
+  u_set(own, "series", out);
+  return own;
+}
+
 zx_value x_chart_custom(zx_value props, zx_value hooks, zx_value kind, XDraw draw,
                         const char *root, XLegend default_legend, int pie) {
-  props = x_palette(props);
+  props = process_series(x_palette(props), kind);
   zx_value own_id = zxv_call0(u_get(hooks, "id"));
   zx_value id = x_or(chart_get(props, "id"), own_id);
   zx_value size = zxv_call1(u_get(hooks, "state"), zxv_null());

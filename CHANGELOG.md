@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Apply custom series processors to charts and initialize radar API refs.
 - Plot signed values on symmetric log axes and pick points faster on ordered lines and areas.
 - Show item and axis tooltips with formatted values, sorting, custom classes and controlled selections.
 - Highlight line and radar series on hover, report line tooltip changes and select radar axes by click or keyboard.
