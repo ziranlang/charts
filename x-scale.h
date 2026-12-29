@@ -14,14 +14,15 @@ typedef struct XScale {
   int backwards;
 } XScale;
 
-/* A discrete color or size scale, prepared once for its axis. */
+/* A color or size scale, prepared once for its axis. */
 typedef struct XMap {
   zx_value range, thresholds, places, unknown;
   size_t count, cuts;
-  int ordinal, indexed;
+  int ordinal, indexed, continuous, sizes, callback, mode;
+  double low, high, start, factor, a[4], b[4];
 } XMap;
 
-XMap x_map(zx_value config, zx_value data, int sizes);
+XMap x_map(zx_value config, zx_value data, int sizes, zx_value axis);
 zx_value x_mapped(const XMap *map, zx_value value);
 
 typedef struct XTicks {

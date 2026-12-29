@@ -55,10 +55,11 @@ type DiscreteMap<V> =
   | { type: "ordinal"; values?: readonly V[] }
   | { type: "piecewise"; thresholds: readonly number[] };
 
-type ColorMap<V> = DiscreteMap<V> & {
-  colors: readonly string[];
-  unknownColor?: string;
-};
+type ContinuousMap = { type: "continuous"; min?: number; max?: number };
+type ColorMap<V> = { unknownColor?: string } & (
+  | (DiscreteMap<V> & { colors: readonly string[] })
+  | (ContinuousMap & { color: readonly [string, string] | ((t: number) => string) })
+);
 
 interface CommonAxis<V> {
   colorMap?: ColorMap<V>;
@@ -378,10 +379,17 @@ export interface ScatterChartProps extends CommonChartProps {
     dataKey?: string;
     valueGetter?: (item: any) => string | number;
     colorMap?: ColorMap<string | number>;
-    sizeMap?: DiscreteMap<string | number> & {
-      sizes: readonly number[];
-      unknownSize?: number;
-    };
+    min?: number;
+    max?: number;
+    sizeMap?:
+      | (ContinuousMap & {
+          size: readonly [number, number] | ((t: number) => number);
+          interpolator?: "linear" | "log" | "sqrt";
+        })
+      | (DiscreteMap<string | number> & {
+          sizes: readonly number[];
+          unknownSize?: number;
+        });
   }[];
   axesGap?: number;
   series: readonly ScatterSeries[];

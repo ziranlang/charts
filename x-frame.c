@@ -4,6 +4,8 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "x-gradients.h"
+
 int x_missing(zx_value value) {
   return u_is_undefined(value) || u_is_null(value);
 }
@@ -210,7 +212,8 @@ static XAxis *read_axes(XFrame *frame, int upright, int categories, int points,
                           : "MUI X Charts: The x-axis should have a data property");
     }
     axis->colors = x_map(chart_get(axis->config, "colorMap"),
-                         axis->band || axis->point ? axis->data : zxv_undefined(), 0);
+                         axis->band || axis->point ? axis->data : zxv_undefined(), 0,
+                         zxv_undefined());
     axis->position = axis_position(axis->config, upright, i);
     axis->backwards = zxv_truth(chart_get(axis->config, "reverse"));
     const double usual =
@@ -1051,7 +1054,12 @@ zx_value x_svg_layer(zx_value props, zx_value nodes) {
   } else if (!x_missing(children)) {
     u_push(nodes, children);
   }
-  return u_node("svg", "MuiChartsSvgLayer-root", nodes);
+  zx_value svg = u_node("svg", "MuiChartsSvgLayer-root", nodes);
+  zx_value id = chart_get(props, "id");
+  if (!x_missing(id)) {
+    u_attr(svg, "id", id);
+  }
+  return svg;
 }
 
 zx_value x_legend_mark(zx_value type, zx_value color, zx_value class_name) {
@@ -1153,7 +1161,9 @@ zx_value x_chart_custom(zx_value props, zx_value hooks, zx_value description,
   zx_value surface = u_node("div", "MuiChartsLayerContainer-root MuiChartsSurface-root",
                             draw(zxv_list(props, id, u_at(size, 0)), zxv_undefined()));
   u_attr(surface, "onLayout", zxv_bind(sized, size));
-  u_attr(surface, "id", id);
+  if (x_missing(chart_get(props, "id"))) {
+    u_attr(surface, "id", id);
+  }
   u_attr(surface, "style", style);
   u_attr(surface, "role", zxv_string("img"));
   u_attr(surface, "aria-label", x_or(chart_get(props, "title"), description));

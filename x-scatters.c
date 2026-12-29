@@ -211,8 +211,8 @@ static zx_value draw_scatters(zx_value self, zx_value args) {
     axis->id = x_or(chart_get(config, "id"),
                     u_number_suffix(zxv_string("defaultized-z-axis-"), k, ""));
     axis->data = x_dataset(chart_get(props, "dataset"), config);
-    axis->colors = x_map(chart_get(config, "colorMap"), axis->data, 0);
-    axis->sizes = x_map(chart_get(config, "sizeMap"), axis->data, 1);
+    axis->colors = x_map(chart_get(config, "colorMap"), axis->data, 0, config);
+    axis->sizes = x_map(chart_get(config, "sizeMap"), axis->data, 1, config);
   }
   int empty = 1;
   zx_value roots = zxv_array();
@@ -263,13 +263,13 @@ static zx_value draw_scatters(zx_value self, zx_value args) {
       if (!u_is_finite(radius) || radius <= 0) {
         continue;
       }
-      ChartText place = {zxv_undefined(), 0};
-      chart_append(&place, "translate(");
-      chart_append_point(&place, along, ", ", down);
-      chart_append(&place, ")");
+      /* A transform always has two coordinates. Avoid building and reducing
+       * a temporary array of path fragments for every marker. */
+      zx_value place =
+          zxv_concat(u_pixels("translate(", along, ", "), u_pixels("", down, ")"));
       zx_value mark = zxv_record("cx", zxv_number(0), "cy", zxv_number(0), "r",
                                  zxv_number(radius), "cursor", zxv_string("unset"));
-      u_set(mark, "transform", chart_finish(&place));
+      u_set(mark, "transform", place);
       zx_value fill = zxv_undefined();
       if (colors && colors->colors.count) {
         fill = scatter_map(colors, point, j, 0);
@@ -312,6 +312,10 @@ static zx_value draw_scatters(zx_value self, zx_value args) {
   ChartText box = {zxv_undefined(), 0};
   chart_append(&box, "0 0 ");
   chart_append_point(&box, frame.width, " ", frame.height);
+  x_gradients(&frame, nodes);
+  for (size_t k = 0; k < z_count; k++) {
+    x_z_gradient(&frame, nodes, axes_z[k].id, &axes_z[k].colors);
+  }
   zx_value svg = x_svg_layer(props, nodes);
   u_attr(svg, "viewBox", chart_finish(&box));
   u_number(u_get(svg, "props"), "width", frame.width);

@@ -475,6 +475,7 @@ static zx_value draw(zx_value self, zx_value args) {
   ChartText box = {zxv_undefined(), 0};
   chart_append(&box, "0 0 ");
   chart_append_point(&box, frame.width, " ", frame.height);
+  x_gradients(&frame, nodes);
   zx_value svg = x_svg_layer(props, nodes);
   u_attr(svg, "viewBox", chart_finish(&box));
   u_number(u_get(svg, "props"), "width", frame.width);

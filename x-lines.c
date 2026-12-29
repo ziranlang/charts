@@ -553,9 +553,12 @@ static zx_value area_plot(XFrame *frame, XStacks *stacks) {
           color = x_color(frame->props, series->config, series->index, &class_name);
       /* The original holds a clip over the plot, whose outside the points
        * already leave out. */
+      zx_value paint = x_gradient_paint(frame, names, values);
       zx_value drawn =
-          zxv_record("fill", color, "filter", zxv_string("brightness(120%)"), "stroke",
-                     zxv_string("none"));
+          zxv_record("fill", x_or(paint, color), "stroke", zxv_string("none"));
+      if (x_missing(paint)) {
+        u_set(drawn, "filter", zxv_string("brightness(120%)"));
+      }
       u_set(drawn, "data-series", series->id);
       u_set(drawn, "d", chart_finish(&path));
       u_set(drawn, "cursor", zxv_string("unset"));
@@ -590,7 +593,8 @@ static zx_value line_plot(XFrame *frame, XStacks *stacks) {
     /* The clip of the original holds its line inside the plot, whose outside
      * the points already leave out. */
     zx_value drawn =
-        zxv_record("stroke", color, "stroke-width", zxv_number(2), "stroke-linejoin",
+        zxv_record("stroke", x_or(x_gradient_paint(frame, names, values), color),
+                   "stroke-width", zxv_number(2), "stroke-linejoin",
                    zxv_string("round"), "fill", zxv_string("none"));
     u_set(drawn, "data-series", series->id);
     u_set(drawn, "d", chart_finish(&path));
@@ -880,6 +884,7 @@ static zx_value draw_lines(zx_value self, zx_value args) {
   ChartText box = {zxv_undefined(), 0};
   chart_append(&box, "0 0 ");
   chart_append_point(&box, frame.width, " ", frame.height);
+  x_gradients(&frame, nodes);
   zx_value svg = x_svg_layer(props, nodes);
   u_attr(svg, "viewBox", chart_finish(&box));
   u_number(u_get(svg, "props"), "width", frame.width);
@@ -987,6 +992,30 @@ static zx_value compose_draw(zx_value self, zx_value args) {
   (void)args;
   zx_value props = u_at(self, 0), id = u_at(self, 1), size = u_at(self, 2);
   zx_value nodes = zxv_array();
+  if (u_is_object(size)) {
+    zx_value axes = chart_get(props, "xAxis"), vertical = chart_get(props, "yAxis");
+    int gradients = 0;
+    for (size_t i = 0; i < chart_count(axes); i++) {
+      gradients |= !x_missing(chart_get(u_at(axes, i), "colorMap"));
+    }
+    for (size_t i = 0; i < chart_count(vertical); i++) {
+      gradients |= !x_missing(chart_get(u_at(vertical, i), "colorMap"));
+    }
+    if (gradients) {
+      XStacks lines = x_stacks_of(props, "none", 1),
+              bars = x_stacks_of(props, "diverging", 0);
+      XFrame frame;
+      if (x_open_points(&frame, self, lines.length)) {
+        x_measure_bars(&bars, &frame, x_layout(props));
+        x_measure_lines(&lines, &frame);
+        x_scales(&frame);
+        x_gradients(&frame, nodes);
+        x_close(&frame);
+      }
+      x_stacks_free(&lines);
+      x_stacks_free(&bars);
+    }
+  }
   zx_value children = chart_get(props, "children");
   for (size_t i = 0; i < chart_count(children); i++) {
     zx_value part = part_of(u_at(children, i), props, id, size);

@@ -81,12 +81,18 @@ static zx_value category_key(zx_value value) {
   return zxv_concat(zxv_string(zxv_is_string(value) ? "s" : "v"), zxv_to_string(value));
 }
 
-XMap x_map(zx_value config, zx_value data, int sizes) {
+#include "x-interpolate.h"
+
+XMap x_map(zx_value config, zx_value data, int sizes, zx_value axis) {
   XMap map = {0};
   if (u_is_undefined(config) || u_is_null(config)) {
     return map;
   }
   zx_value type = chart_get(config, "type");
+  if (u_is(type, "continuous")) {
+    continuous_map(&map, config, axis, sizes);
+    return map;
+  }
   map.ordinal = u_is(type, "ordinal");
   if (!map.ordinal && !u_is(type, "piecewise")) {
     return map;
@@ -134,6 +140,9 @@ zx_value x_mapped(const XMap *map, zx_value value) {
   double number = zxv_as_number(value);
   if (number != number) {
     return map->unknown;
+  }
+  if (map->continuous) {
+    return interpolate_map(map, number);
   }
   if (map->indexed) {
     return number >= 0 && number < map->count && floor(number) == number

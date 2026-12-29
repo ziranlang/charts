@@ -75,6 +75,28 @@ exact bounds. Nonpositive coordinates leave gaps, and nonpositive bounds make
 the axis invalid. Bars and areas default to the lower bound. Automatic bar axes
 leave a decade below a minimum that is itself a power of ten.
 
+Use an axis `colorMap` to color bars and marks. A continuous map accepts
+`min`, `max` and `color` as two CSS colors or a function of the normalized
+value. The portable chart code follows the sequential scales in MUI X Charts
+9.20.0 and D3. It uses the SDK's CSS keyword values and interpolates RGB and
+alpha before rounding, so the same chart works without a host CSS parser.
+Use hex, named colors, `transparent`, `rgb()` or `rgba()` endpoints. Set a chart
+`id` to identify its SVG layer. Numeric line and area plots share SVG gradients.
+Piecewise maps make a sharp transition at each threshold.
+
+```tsx
+<LineChart id="temperature" width={500} height={300}
+  yAxis={[{ min: 0, max: 40, colorMap: {
+    type: "continuous", min: 0, max: 40, color: ["#2356ab", "#ef4223"]
+  } }]}
+  series={[{ data: [8, 14, 32, 27], area: true }]} />
+```
+
+Scatter `colorAxisId` and `sizeAxisId` select independent `zAxis` entries.
+A continuous `sizeMap` accepts a pair of sizes and a `sqrt` (default), `linear`
+or `log` interpolator, or a custom `size` function. The selected axis column
+has priority over the point's `sizeValue` or `colorValue`.
+
 Set `innerRadius` on a pie series for a ring. For bubbles, set `radius` on each
 scatter point in SVG units. Omit it to use the series `markerSize` (default 4).
 `z` stays independent. Nonpositive or nonfinite radii hide only the mark.

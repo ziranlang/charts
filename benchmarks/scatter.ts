@@ -30,7 +30,7 @@ function markers(node: any): number {
 }
 
 const points = [];
-for (let i = 0; i < 512; i++) {
+for (let i = 0; i < 4096; i++) {
   points.push({ x: i, y: (i * 47) % 101 });
 }
 
@@ -48,7 +48,7 @@ function measure(label: string, props: ScatterChartProps) {
     }
   }
   times.sort((a, b) => a - b);
-  console.log(label, "512 markers, median ms", times[4]);
+  console.log(label, "4096 markers, median ms", times[4]);
 }
 
 measure("points", { series: [{ data: points }], grid: { horizontal: true } });

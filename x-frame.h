@@ -50,6 +50,9 @@ int x_open(XFrame *frame, zx_value self, int categories_upright, size_t length);
 int x_open_points(XFrame *frame, zx_value self, size_t length);
 size_t x_find_axis(XFrame *frame, int upright, zx_value id);
 void x_extend(XAxis *axis, double low, double high);
+void x_gradients(XFrame *frame, zx_value nodes);
+void x_z_gradient(XFrame *frame, zx_value nodes, zx_value id, const XMap *colors);
+zx_value x_gradient_paint(XFrame *frame, XAxis *names, XAxis *values);
 void x_scales(XFrame *frame);
 void x_close(XFrame *frame);
 
