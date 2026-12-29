@@ -19,6 +19,54 @@ double x_number(zx_value props, const char *name, double otherwise) {
   return zxv_is_number(value) ? zxv_as_number(value) : otherwise;
 }
 
+zx_value x_hover(zx_value props, zx_value hooks) {
+  zx_value state = zxv_call1(u_get(hooks, "state"), zxv_null());
+  int interactive = u_is_function(chart_get(props, "onHighlightChange")) ||
+                    u_is_function(chart_get(props, "onTooltipItemChange"));
+  zx_value all = chart_get(props, "series");
+  if (u_is_undefined(chart_get(props, "highlightedItem"))) {
+    for (size_t i = 0; i < chart_count(all) && !interactive; i++) {
+      interactive = !x_missing(chart_get(u_at(all, i), "highlightScope"));
+    }
+  }
+  if (interactive) {
+    zx_value own = zxv_object(), keys = zxv_keys(props);
+    for (size_t i = 0; i < chart_count(keys); i++) {
+      zx_value key = u_at(keys, i);
+      zxv_set(own, key, zxv_get(props, key));
+    }
+    props = own;
+    u_set(props, "__itemHover", u_at(state, 0));
+    u_set(props, "__setItemHover", u_at(state, 1));
+    if (u_is_undefined(chart_get(props, "highlightedItem"))) {
+      u_set(props, "highlightedItem", u_at(state, 0));
+    }
+  }
+  return props;
+}
+
+static int same_point(zx_value a, zx_value b) {
+  return zxv_equal(chart_get(a, "seriesId"), chart_get(b, "seriesId")) &&
+         zxv_equal(chart_get(a, "dataIndex"), chart_get(b, "dataIndex"));
+}
+
+zx_value x_hover_change(zx_value props, zx_value item) {
+  zx_value previous = chart_get(props, "__itemHover");
+  zx_value tip = chart_get(props, "onTooltipItemChange"),
+           highlight = chart_get(props, "onHighlightChange");
+  if (!same_point(previous, item)) {
+    if (u_is_function(tip)) {
+      zxv_call1(tip, item);
+    }
+    zxv_call1(chart_get(props, "__setItemHover"), item);
+  }
+  if (u_is_function(highlight) &&
+      !same_point(chart_get(props, "highlightedItem"), item)) {
+    zxv_call1(highlight, item);
+  }
+  return zxv_undefined();
+}
+
 /* The selected series owns the scope, including how other series fade. Resolve
  * it once per draw so each mark only compares its series and source row. */
 XHighlight x_highlight(zx_value props, const char *type) {

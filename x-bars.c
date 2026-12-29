@@ -283,7 +283,8 @@ static void include_bar(XBarMask *mask, const XBar *bar) {
   mask->ways |= bar->way > 0 ? 1 : bar->way < 0 ? 2 : 0;
 }
 
-static zx_value round_bar(XBar bar, const XBarMask *mask, int level, double radius) {
+static zx_value round_bar(XBar bar, const XBarMask *mask, int level, double radius,
+                          zx_value outline) {
   double box[] = {mask->left, mask->top, mask->right, mask->bottom};
   const int ways = mask->ways;
   double r = fmin(radius, (level ? box[3] - box[1] : box[2] - box[0]) / 2);
@@ -311,6 +312,10 @@ static zx_value round_bar(XBar bar, const XBarMask *mask, int level, double radi
   used = cut(points, used, 0, bar.y + bar.height, 0);
   ChartText path = {zxv_undefined(), 0};
   for (size_t i = 0; i < used; i++) {
+    if (!u_is_undefined(outline)) {
+      u_push(outline, zxv_number(points[i].x));
+      u_push(outline, zxv_number(points[i].y));
+    }
     chart_append(&path, i ? "L" : "M");
     chart_append_point(&path, points[i].x, ",", points[i].y);
   }
@@ -318,11 +323,37 @@ static zx_value round_bar(XBar bar, const XBarMask *mask, int level, double radi
   return chart_finish(&path);
 }
 
+static zx_value bar_hover(zx_value self, zx_value args) {
+  zx_value event = u_at(args, 0), box = chart_bounds(u_at(self, 1)),
+           hits = u_at(self, 2);
+  double x = u_num(event, "clientX") - x_number(box, "x", 0),
+         y = u_num(event, "clientY") - x_number(box, "y", 0);
+  for (size_t i = u_length(hits); i > 0; i--) {
+    zx_value hit = u_at(hits, i - 1);
+    if (x < u_at_number(hit, 0) || x > u_at_number(hit, 2) || y < u_at_number(hit, 1) ||
+        y > u_at_number(hit, 3)) {
+      continue;
+    }
+    zx_value outline = u_at(hit, 4);
+    if (u_is_undefined(outline) || x_path_hit(outline, x, y, 1, 0)) {
+      return x_hover_change(u_at(self, 0),
+                            zxv_record("type", zxv_string("bar"), "seriesId",
+                                       u_at(hit, 5), "dataIndex", u_at(hit, 6)));
+    }
+  }
+  return x_hover_change(u_at(self, 0), zxv_null());
+}
+
+static zx_value bar_leave(zx_value props, zx_value args) {
+  (void)args;
+  return x_hover_change(props, zxv_null());
+}
+
 /* A bar, cut at the edges of the plot. */
 static zx_value draw_bar(XFrame *frame, XBar bar, const XBarMask *mask, double radius,
                          int level, zx_value color, zx_value class_name, zx_value click,
-                         int state) {
-  zx_value props;
+                         int state, zx_value hits) {
+  zx_value props, outline = zxv_undefined();
   const double left = fmax(bar.x, frame->left), top = fmax(bar.y, frame->top);
   const double right = fmin(bar.x + bar.width, frame->right);
   const double bottom = fmin(bar.y + bar.height, frame->bottom);
@@ -333,7 +364,10 @@ static zx_value draw_bar(XFrame *frame, XBar bar, const XBarMask *mask, double r
     bar.height = fmax(0, bottom - top);
     bar.x = left;
     bar.y = top;
-    props = zxv_record("d", round_bar(bar, mask, level, radius), "stroke",
+    if (!u_is_undefined(hits) && !bar.series->hidden) {
+      outline = zxv_array();
+    }
+    props = zxv_record("d", round_bar(bar, mask, level, radius, outline), "stroke",
                        zxv_string("none"), "fill", color, "className", class_name);
     tag = "path";
   } else {
@@ -349,6 +383,11 @@ static zx_value draw_bar(XFrame *frame, XBar bar, const XBarMask *mask, double r
   x_emphasis_attrs(props, state, 0.3, 120);
   if (!bar.series->hidden && u_is_function(click)) {
     x_item_click(props, click, "bar", bar.series->id, bar.index);
+  }
+  if (!u_is_undefined(hits) && !bar.series->hidden && right > left && bottom > top) {
+    u_push(hits, zxv_list(zxv_number(left), zxv_number(top), zxv_number(right),
+                          zxv_number(bottom), outline, bar.series->id,
+                          zxv_number(bar.index)));
   }
   return u_element(zxv_string(tag), props, zxv_array());
 }
@@ -429,7 +468,7 @@ int x_layout(zx_value props) {
 }
 
 /* The bars of a chart, grouped by their stacks, for the chart and the plot. */
-zx_value x_draw_bars(XFrame *frame, XStacks *stacks, int level) {
+static zx_value draw_bars(XFrame *frame, XStacks *stacks, int level, zx_value hits) {
   XHighlight highlight = x_highlight(frame->props, "bar");
   size_t capacity = 0;
   for (size_t i = 0; i < stacks->count; i++) {
@@ -484,7 +523,7 @@ zx_value x_draw_bars(XFrame *frame, XStacks *stacks, int level) {
       const XBarMask *mask = masks ? &masks[group * stacks->length + row] : NULL;
       int state = x_emphasis(&highlight, series->index, row);
       u_push(nodes, draw_bar(frame, bars[i], mask, radius, level, fill, class_name,
-                             click, state));
+                             click, state, hits));
       zx_value text = labelled ? draw_label(bars[i], level) : zxv_undefined();
       if (!u_is_undefined(text)) {
         x_emphasis_attrs(u_get(text, "props"), state, 0.3, 0);
@@ -508,6 +547,10 @@ zx_value x_draw_bars(XFrame *frame, XStacks *stacks, int level) {
   return u_node("g", "MuiBarChart-root", groups);
 }
 
+zx_value x_draw_bars(XFrame *frame, XStacks *stacks, int level) {
+  return draw_bars(frame, stacks, level, zxv_undefined());
+}
+
 static zx_value draw(zx_value self, zx_value args) {
   (void)args;
   zx_value props = u_at(self, 0);
@@ -524,7 +567,9 @@ static zx_value draw(zx_value self, zx_value args) {
   for (size_t i = 0; i < stacks.count; i++) {
     empty &= !stacks.series[i].count;
   }
-  zx_value nodes = zxv_list(x_grid(&frame), x_draw_bars(&frame, &stacks, level));
+  zx_value hits =
+      u_is_function(chart_get(props, "__setItemHover")) ? zxv_array() : zxv_undefined();
+  zx_value nodes = zxv_list(x_grid(&frame), draw_bars(&frame, &stacks, level, hits));
   zx_value overlay = x_overlay(&frame, empty), axes = x_axes(&frame);
   if (!u_is_undefined(overlay)) {
     u_push(nodes, overlay);
@@ -538,6 +583,12 @@ static zx_value draw(zx_value self, zx_value args) {
   chart_append_point(&box, frame.width, " ", frame.height);
   x_gradients(&frame, nodes);
   zx_value svg = x_svg_layer(props, nodes);
+  if (!u_is_undefined(hits)) {
+    zx_value move = zxv_bind(bar_hover, zxv_list(props, u_at(self, 1), hits));
+    u_attr(svg, "onPointerMove", move);
+    u_attr(svg, "onPointerDown", move);
+    u_attr(svg, "onPointerLeave", zxv_bind(bar_leave, props));
+  }
   u_attr(svg, "viewBox", chart_finish(&box));
   u_number(u_get(svg, "props"), "width", frame.width);
   u_number(u_get(svg, "props"), "height", frame.height);
@@ -626,6 +677,7 @@ static zx_value describe(zx_value props) {
 
 static zx_value bar_chart(zx_value hooks, zx_value args) {
   zx_value props = x_visibility(u_at(args, 0), hooks, "bar");
+  props = x_hover(props, hooks);
   return x_chart(props, hooks, describe(props), draw,
                  "MuiChartsWrapper-root MuiBarChart-wrapper");
 }

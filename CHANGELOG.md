@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Select nearby scatter points, limit hit areas and update highlights as the pointer moves.
+- Update bar, pie and scatter highlights and tooltips on hover. Pick pie slices faster and limit scatter hit areas.
 - Highlight bar and line axes, mark line endpoints and measure shared timelines once.
 - Show minor log ticks and SI labels. Use `baseline: "min"` for bars on a logarithmic axis.
 - Round pie and ring corners, preserve padding across rings and select slices in either direction.

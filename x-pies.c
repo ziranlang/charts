@@ -55,7 +55,7 @@ static double slice_value(zx_value item) {
  * original row for selection and a separate rank for formatter callbacks. */
 typedef struct PieArc {
   double value, start, end;
-  size_t rank;
+  size_t rank, hit_rank;
   int hidden;
 } PieArc;
 
@@ -121,7 +121,7 @@ static PieArc *pie_angles(zx_value data, zx_value id, zx_value hidden, zx_value 
   const double spacing = span < 0 ? -*pad : *pad;
   const double share = total ? (span - visible * spacing) / total : 0;
   double at = start;
-  size_t rank = 0;
+  size_t rank = 0, hit_rank = 0;
   for (size_t k = 0; k < (sorted ? visible : n); k++) {
     PieArc *arc = &arcs[sorted ? order[k] : k];
     if (arc->hidden) {
@@ -131,6 +131,10 @@ static PieArc *pie_angles(zx_value data, zx_value id, zx_value hidden, zx_value 
     arc->start = at;
     at = at + fmax(0, arc->value) * share + spacing;
     arc->end = at;
+    /* Zero-width sectors must not separate the two sides of a shared cut. */
+    if (fabs(arc->end - arc->start) > 1e-12) {
+      arc->hit_rank = hit_rank++;
+    }
   }
   free(order);
   return arcs;
@@ -503,29 +507,77 @@ static int in_slice(zx_value slice, double distance, double angle) {
   return 1;
 }
 
+/* The visual ranks assigned by pie_angles are contiguous even after sorting
+ * and hiding rows. Find the first sector whose end reaches the pointer.
+ * On a shared cut, test both neighbors and prefer the last painted row. */
+static zx_value sector_at(zx_value slices, double distance, double angle) {
+  size_t n = u_length(slices);
+  if (!n) {
+    return zxv_undefined();
+  }
+  const double start = u_num(u_at(slices, 0), "startAngle");
+  const double direction = u_num(u_at(slices, n - 1), "endAngle") < start ? -1 : 1;
+  double turn = (angle - start) * direction;
+  turn -= floor(turn / (2 * M_PI)) * (2 * M_PI);
+  size_t lo = 0, hi = n;
+  while (lo < hi) {
+    size_t mid = lo + (hi - lo) / 2;
+    if ((u_num(u_at(slices, mid), "endAngle") - start) * direction < turn) {
+      lo = mid + 1;
+    } else {
+      hi = mid;
+    }
+  }
+  zx_value best = zxv_undefined();
+  for (size_t k = 0; k < 3 && k < n; k++) {
+    size_t index = (lo + (k == 2 ? n - 1 : k)) % n;
+    zx_value slice = u_at(slices, index);
+    if (in_slice(slice, distance, angle) &&
+        (u_is_undefined(best) ||
+         u_num(slice, "dataIndex") > u_num(best, "dataIndex"))) {
+      best = slice;
+    }
+  }
+  return best;
+}
+
 /* SVG path bounds overlap across rings. Test the painted sectors from front
  * to back so a hole or a gap never takes a click from a slice below it. */
-static zx_value click_slice(zx_value self, zx_value args) {
+static zx_value pick_slice(zx_value self, zx_value args, int click) {
   zx_value event = u_at(args, 0), rings = u_at(self, 1),
            box = chart_bounds(u_at(self, 2));
-  const double x = u_num(event, "clientX") - u_num(box, "x");
-  const double y = u_num(event, "clientY") - u_num(box, "y");
+  const double x = u_num(event, "clientX") - x_number(box, "x", 0);
+  const double y = u_num(event, "clientY") - x_number(box, "y", 0);
   for (size_t i = u_length(rings); i > 0; i--) {
     zx_value ring = u_at(rings, i - 1);
     const double dx = x - u_num(ring, "cx"), dy = y - u_num(ring, "cy");
     const double distance = sqrt(dx * dx + dy * dy);
     const double angle = atan2(dx, -dy);
     zx_value slices = u_get(ring, "slices");
-    for (size_t j = u_length(slices); j > 0; j--) {
-      zx_value slice = u_at(slices, j - 1);
-      if (in_slice(slice, distance, angle)) {
-        zx_value item = zxv_record("type", zxv_string("pie"), "seriesId",
-                                   u_get(ring, "id"), "dataIndex", zxv_number(j - 1));
-        return zxv_call3(u_at(self, 0), event, item, slice);
-      }
+    zx_value slice = sector_at(slices, distance, angle);
+    if (!u_is_undefined(slice)) {
+      zx_value item =
+          zxv_record("type", zxv_string("pie"), "seriesId", u_get(ring, "id"),
+                     "dataIndex", u_get(slice, "dataIndex"));
+      return click ? zxv_call3(chart_get(u_at(self, 0), "onItemClick"), event, item,
+                               slice)
+                   : x_hover_change(u_at(self, 0), item);
     }
   }
-  return zxv_undefined();
+  return click ? zxv_undefined() : x_hover_change(u_at(self, 0), zxv_null());
+}
+
+static zx_value click_slice(zx_value self, zx_value args) {
+  return pick_slice(self, args, 1);
+}
+
+static zx_value move_slice(zx_value self, zx_value args) {
+  return pick_slice(self, args, 0);
+}
+
+static zx_value leave_slice(zx_value props, zx_value args) {
+  (void)args;
+  return x_hover_change(props, zxv_null());
 }
 
 /* The slices of every series, drawn around the centers they hold. */
@@ -548,7 +600,9 @@ static zx_value draw_pies(zx_value self, zx_value args) {
   const double available = fmin(drawing_w, drawing_h) / 2;
   const double turn = M_PI / 180;
   zx_value click = chart_get(props, "onItemClick");
-  zx_value rings = u_is_function(click) ? zxv_array() : zxv_undefined();
+  int hover = u_is_function(chart_get(props, "__setItemHover"));
+  int interactive = hover || u_is_function(click);
+  zx_value rings = interactive ? zxv_array() : zxv_undefined();
   XHighlight highlight = x_highlight(props, "pie");
   zx_value all_series = chart_get(props, "series"), roots = zxv_array(),
            names = zxv_array();
@@ -579,8 +633,13 @@ static zx_value draw_pies(zx_value self, zx_value args) {
     PieArc *angles =
         pie_angles(data, series_id, chart_get(props, "hiddenItems"),
                    chart_get(series, "sortingValues"), start, end, &padding);
-    if (u_is_function(click)) {
+    if (interactive) {
       slices = zxv_array();
+      for (size_t j = 0; j < chart_count(data); j++) {
+        if (!angles[j].hidden && fabs(angles[j].end - angles[j].start) > 1e-12) {
+          u_push(slices, zxv_undefined());
+        }
+      }
       u_push(rings, zxv_record("id", series_id, "cx", zxv_number(cx), "cy",
                                zxv_number(cy), "slices", slices));
     }
@@ -628,15 +687,21 @@ static zx_value draw_pies(zx_value self, zx_value args) {
       if (processed) {
         item = slice_detail(series, series_id, item, j, fill, arc, pad);
       }
-      if (u_is_function(click)) {
-        u_number(item, "cornerRadius", corner);
-        u_number(item, "paddingAngle", gap);
-        u_number(item, "innerRadius", inside);
-        u_number(item, "outerRadius", outside);
-        u_set(item, "isHighlighted", zxv_boolean(state == X_HIGHLIGHT));
-        u_set(item, "isFaded", zxv_boolean(state == X_FADE));
-        u_push(slices, item);
-        u_set(drawn, "cursor", zxv_string("pointer"));
+      if (interactive && !arc.hidden && fabs(to - at) > 1e-12) {
+        zx_value hit = processed
+                           ? item
+                           : zxv_record("dataIndex", zxv_number(j), "startAngle",
+                                        zxv_number(at), "endAngle", zxv_number(to));
+        u_number(hit, "cornerRadius", corner);
+        u_number(hit, "paddingAngle", gap);
+        u_number(hit, "innerRadius", inside);
+        u_number(hit, "outerRadius", outside);
+        u_set(hit, "isHighlighted", zxv_boolean(state == X_HIGHLIGHT));
+        u_set(hit, "isFaded", zxv_boolean(state == X_FADE));
+        zxv_set(slices, zxv_number(arc.hit_rank), hit);
+        if (u_is_function(click)) {
+          u_set(drawn, "cursor", zxv_string("pointer"));
+        }
       }
       u_push(arcs, u_element(zxv_string("path"), drawn, zxv_array()));
       /* PiePlot keeps the series label radius even when a slice changes size. */
@@ -684,7 +749,13 @@ static zx_value draw_pies(zx_value self, zx_value args) {
   zx_value svg = x_svg_layer(props, nodes);
   if (u_is_function(click)) {
     u_attr(svg, "onClick",
-           zxv_bind(click_slice, zxv_list(click, rings, u_at(self, 1))));
+           zxv_bind(click_slice, zxv_list(props, rings, u_at(self, 1))));
+  }
+  if (hover) {
+    zx_value move = zxv_bind(move_slice, zxv_list(props, rings, u_at(self, 1)));
+    u_attr(svg, "onPointerMove", move);
+    u_attr(svg, "onPointerDown", move);
+    u_attr(svg, "onPointerLeave", zxv_bind(leave_slice, props));
   }
   ChartText box = {zxv_undefined(), 0};
   chart_append(&box, "0 0 ");
@@ -698,6 +769,7 @@ static zx_value draw_pies(zx_value self, zx_value args) {
 
 static zx_value pie_chart(zx_value hooks, zx_value args) {
   zx_value props = x_visibility(u_at(args, 0), hooks, "pie");
+  props = x_hover(props, hooks);
   return x_chart_custom(props, hooks, describe_pies(props), draw_pies,
                         "MuiChartsWrapper-root MuiPieChart-wrapper", pie_legend, 1);
 }

@@ -219,35 +219,13 @@ static zx_value scatter_click(zx_value self, zx_value args) {
   return zxv_undefined();
 }
 
-static int same_point(zx_value a, zx_value b) {
-  return zxv_equal(chart_get(a, "seriesId"), chart_get(b, "seriesId")) &&
-         zxv_equal(chart_get(a, "dataIndex"), chart_get(b, "dataIndex"));
-}
-
-static zx_value scatter_change(zx_value self, zx_value item) {
-  zx_value props = u_at(self, 0), previous = chart_get(props, "__scatterHover");
-  zx_value tip = chart_get(props, "onTooltipItemChange"),
-           highlight = chart_get(props, "onHighlightChange");
-  if (!same_point(previous, item)) {
-    if (u_is_function(tip)) {
-      zxv_call1(tip, item);
-    }
-    zxv_call1(chart_get(props, "__scatterSetHover"), item);
-  }
-  if (u_is_function(highlight) &&
-      !same_point(chart_get(props, "highlightedItem"), item)) {
-    zxv_call1(highlight, item);
-  }
-  return zxv_undefined();
-}
-
 static zx_value scatter_move(zx_value self, zx_value args) {
-  return scatter_change(self, scatter_pick(self, u_at(args, 0)));
+  return x_hover_change(u_at(self, 0), scatter_pick(self, u_at(args, 0)));
 }
 
 static zx_value scatter_leave(zx_value self, zx_value args) {
   (void)args;
-  return scatter_change(self, zxv_null());
+  return x_hover_change(u_at(self, 0), zxv_null());
 }
 
 /* The marks of the scattered points of every series. */
@@ -279,7 +257,7 @@ static zx_value draw_scatters(zx_value self, zx_value args) {
   }
   const zx_value click = chart_get(props, "onItemClick");
   const int direct = zxv_truth(chart_get(props, "disableHitArea"));
-  const int hover = u_is_function(chart_get(props, "__scatterSetHover"));
+  const int hover = u_is_function(chart_get(props, "__setItemHover"));
   zx_value hits = zxv_undefined();
   if (hover || (u_is_function(click) && !direct)) {
     size_t count = 0;
@@ -442,22 +420,7 @@ static zx_value draw_scatters(zx_value self, zx_value args) {
 
 static zx_value scatter_chart(zx_value hooks, zx_value args) {
   zx_value props = x_visibility(scatter_props(u_at(args, 0)), hooks, "scatter");
-  zx_value state = zxv_call1(u_get(hooks, "state"), zxv_null());
-  int interactive = u_is_function(chart_get(props, "onHighlightChange")) ||
-                    u_is_function(chart_get(props, "onTooltipItemChange"));
-  zx_value all = chart_get(props, "series");
-  if (u_is_undefined(chart_get(props, "highlightedItem"))) {
-    for (size_t i = 0; i < chart_count(all) && !interactive; i++) {
-      interactive = !x_missing(chart_get(u_at(all, i), "highlightScope"));
-    }
-  }
-  if (interactive) {
-    props = with_field(props, "__scatterHover", u_at(state, 0));
-    u_set(props, "__scatterSetHover", u_at(state, 1));
-    if (u_is_undefined(chart_get(props, "highlightedItem"))) {
-      u_set(props, "highlightedItem", u_at(state, 0));
-    }
-  }
+  props = x_hover(props, hooks);
   return x_chart_custom(props, hooks, describe_scatters(props), draw_scatters,
                         "MuiChartsWrapper-root MuiScatterChart-wrapper", scatter_legend,
                         0);

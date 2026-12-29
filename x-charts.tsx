@@ -305,6 +305,8 @@ export interface BarChartProps
   yAxis?: readonly YAxis[];
   layout?: "horizontal" | "vertical";
   borderRadius?: number;
+  onHighlightChange?: (item: BarItemIdentifier | null) => void;
+  onTooltipItemChange?: (item: BarItemIdentifier | null) => void;
   onItemClick?: (event: ClickEvent, item: BarItemIdentifier) => void;
 }
 
@@ -484,6 +486,8 @@ export interface PieChartProps extends CommonChartProps {
   hiddenItems?: readonly PieVisibility[];
   initialHiddenItems?: readonly PieVisibility[];
   onHiddenItemsChange?: (items: PieItemIdentifier[]) => void;
+  onHighlightChange?: (item: PieItemIdentifier | null) => void;
+  onTooltipItemChange?: (item: PieItemIdentifier | null) => void;
   onItemClick?: (
     event: ClickEvent,
     item: PieItemIdentifier,
