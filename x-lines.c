@@ -1280,9 +1280,7 @@ static zx_value draw_lines(zx_value self, zx_value args) {
         zxv_bind(line_hover, zxv_list(props, frame.id, sets, plots.hits,
                                       zxv_number(frame.left), zxv_number(frame.right),
                                       zxv_number(frame.top), zxv_number(frame.bottom)));
-    u_attr(svg, "onPointerMove", move);
-    u_attr(svg, "onPointerDown", move);
-    u_attr(svg, "onPointerLeave", zxv_bind(line_leave, props));
+    x_hover_events(props, svg, move, zxv_bind(line_leave, props));
   }
   x_axis_events(&frame, svg, &stacks);
   u_attr(svg, "viewBox", chart_finish(&box));
@@ -1297,7 +1295,7 @@ static zx_value draw_lines(zx_value self, zx_value args) {
 static zx_value line_chart(zx_value hooks, zx_value args) {
   zx_value props = x_visibility(u_at(args, 0), hooks, "line");
   props = x_axis_hover(props, hooks, 0);
-  props = x_hover(props, hooks);
+  props = x_hover(props, hooks, zxv_string("line"));
   return x_chart_marks(props, hooks, zxv_string("line"), draw_lines,
                        "MuiChartsWrapper-root MuiLineChart-wrapper", 1);
 }

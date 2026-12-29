@@ -222,6 +222,15 @@ static zx_value radar_point(zx_value self, zx_value args, int axis, int hover) {
   if (axis) {
     return x_radar_axis(props, event, radar_row(self, dx, dy));
   }
+  if (hover && u_is_function(chart_get(props, "__setRadarRow"))) {
+    size_t row = radar_row(self, dx, dy);
+    if (x_number(props, "__radarRow", -1) != row) {
+      zxv_call1(chart_get(props, "__setRadarRow"), zxv_number(row));
+    }
+    if (!u_is_function(chart_get(props, "__setItemHover"))) {
+      return zxv_undefined();
+    }
+  }
   zx_value polygons = u_at(self, 1);
   for (size_t i = u_length(polygons); i; i--) {
     zx_value polygon = u_at(polygons, i - 1);
@@ -252,6 +261,9 @@ static zx_value radar_move(zx_value self, zx_value args) {
 
 static zx_value radar_leave(zx_value props, zx_value args) {
   (void)args;
+  if (!x_missing(chart_get(props, "__radarRow"))) {
+    zxv_call1(chart_get(props, "__setRadarRow"), zxv_null());
+  }
   return x_hover_change(props, zxv_null());
 }
 
@@ -352,7 +364,8 @@ static zx_value draw_radars(zx_value self, zx_value args) {
   int hover = count && u_is_function(chart_get(props, "__setItemHover"));
   zx_value polygons = (area_click || hover) ? zxv_array() : zxv_undefined();
   zx_value interaction = zxv_undefined(), handler = zxv_undefined();
-  if (area_click || hover || axis_click) {
+  int follow = count && u_is_function(chart_get(props, "__setRadarRow"));
+  if (area_click || hover || axis_click || follow) {
     interaction = zxv_list(props, polygons, u_at(self, 1), zxv_number(cx),
                            zxv_number(cy), zxv_number(start), zxv_number(count));
     if (area_click) {
@@ -445,11 +458,9 @@ static zx_value draw_radars(zx_value self, zx_value args) {
   if (axis_click) {
     u_attr(svg, "onClick", zxv_bind(click_radar_axis, interaction));
   }
-  if (hover) {
+  if (hover || follow) {
     zx_value move = zxv_bind(radar_move, interaction);
-    u_attr(svg, "onPointerMove", move);
-    u_attr(svg, "onPointerDown", move);
-    u_attr(svg, "onPointerLeave", zxv_bind(radar_leave, props));
+    x_hover_events(props, svg, move, zxv_bind(radar_leave, props));
   }
   ChartText box = {zxv_undefined(), 0};
   chart_append(&box, "0 0 ");
@@ -463,7 +474,7 @@ static zx_value draw_radars(zx_value self, zx_value args) {
 
 static zx_value radar_chart(zx_value hooks, zx_value args) {
   zx_value props = x_visibility(u_at(args, 0), hooks, "radar");
-  props = x_hover(props, hooks);
+  props = x_hover(props, hooks, zxv_string("radar"));
   return x_chart(props, hooks, zxv_string("radar"), draw_radars,
                  "MuiChartsWrapper-root MuiRadarChart-wrapper");
 }

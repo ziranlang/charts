@@ -16,6 +16,7 @@ zx_value x_axis_hover(zx_value props, zx_value hooks, int scatter) {
                             !u_is(chart_get(tip, "trigger"), "axis"));
   int controlled = !u_is_undefined(chart_get(props, "highlightedAxis"));
   if (disabled || ((controlled || (scatter && x_missing(guides))) &&
+                   !u_is(chart_get(tip, "trigger"), "axis") &&
                    !u_is_function(chart_get(props, "onHighlightedAxisChange")) &&
                    !u_is_function(chart_get(props, "onTooltipAxisChange")))) {
     return props;

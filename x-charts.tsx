@@ -114,6 +114,8 @@ interface AxisPresentation {
 }
 
 interface CommonAxis<V> extends AxisPresentation {
+  hideTooltip?: boolean;
+  ignoreTooltip?: boolean;
   colorMap?: ColorMap<V>;
   id?: AxisId;
   data?: readonly V[];
@@ -329,7 +331,24 @@ interface CommonChartProps {
   };
   slotProps?: AxisPresentation["slotProps"] & {
     legend?: ChartsLegendProps;
-    tooltip?: { trigger?: "axis" | "item" | "none" };
+    tooltip?: {
+      trigger?: "axis" | "item" | "none";
+      sort?: "asc" | "desc" | "none";
+      classes?: Partial<
+        Record<
+          | "root"
+          | "paper"
+          | "table"
+          | "row"
+          | "cell"
+          | "labelCell"
+          | "valueCell"
+          | "mark"
+          | "markContainer",
+          string
+        >
+      >;
+    };
     toolbar?: Record<string, unknown>;
   };
   loading?: boolean;
@@ -350,6 +369,7 @@ export interface AxisInteraction {
 }
 
 interface AxisHighlights {
+  tooltipAxis?: readonly AxisInteraction[];
   disableAxisListener?: boolean;
   onAxisClick?: (
     event: ClickEvent,
@@ -374,6 +394,7 @@ export interface BarChartProps
   layout?: "horizontal" | "vertical";
   borderRadius?: number;
   onHighlightChange?: (item: BarItemIdentifier | null) => void;
+  tooltipItem?: { type?: "bar"; seriesId: SeriesId; dataIndex: number } | null;
   onTooltipItemChange?: (item: BarItemIdentifier | null) => void;
   onItemClick?: (event: ClickEvent, item: BarItemIdentifier) => void;
 }
@@ -445,6 +466,7 @@ type SeriesHover<T> = { type: T; seriesId: SeriesId; dataIndex?: number } | null
 export interface LineChartProps
   extends CommonChartProps, AxisHighlights, SeriesVisibility<"line"> {
   onHighlightChange?: (item: SeriesHover<"line">) => void;
+  tooltipItem?: { type?: "line"; seriesId: SeriesId; dataIndex: number } | null;
   onTooltipItemChange?: (item: SeriesHover<"line">) => void;
   disableLineItemHighlight?: boolean;
   axesGap?: number;
@@ -568,6 +590,7 @@ export interface PieChartProps extends CommonChartProps {
   initialHiddenItems?: readonly PieVisibility[];
   onHiddenItemsChange?: (items: PieItemIdentifier[]) => void;
   onHighlightChange?: (item: PieItemIdentifier | null) => void;
+  tooltipItem?: { type?: "pie"; seriesId: SeriesId; dataIndex: number } | null;
   onTooltipItemChange?: (item: PieItemIdentifier | null) => void;
   onItemClick?: (
     event: ClickEvent,
@@ -613,7 +636,10 @@ export interface ScatterSeries {
   color?: string;
   xAxisId?: AxisId;
   yAxisId?: AxisId;
-  valueFormatter?: (value: { x: number; y: number }) => string;
+  valueFormatter?: (
+    value: ScatterItem,
+    context: { dataIndex: number }
+  ) => string | null;
   /** The keys of the dataset that hold the x and y of every point. */
   datasetKeys?: {
     x: string;
@@ -648,6 +674,7 @@ export interface ScatterChartProps
   /** @deprecated MUI 9.20 uses disableHitArea. */
   disableVoronoi?: boolean;
   onHighlightChange?: (item: ScatterItemIdentifier | null) => void;
+  tooltipItem?: { type?: "scatter"; seriesId: SeriesId; dataIndex: number } | null;
   onTooltipItemChange?: (item: ScatterItemIdentifier | null) => void;
   onItemClick?: (event: ClickEvent, item: ScatterItemIdentifier) => void;
   zAxis?: readonly {

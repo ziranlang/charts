@@ -612,6 +612,10 @@ static zx_value draw_pies(zx_value self, zx_value args) {
     const double base_corner = x_number(series, "cornerRadius", 0);
     double padding = base_pad;
     zx_value series_id = x_series_id(series, i), slices = zxv_undefined();
+    zx_value tip = chart_get(focus, "tipItem");
+    double tip_row = zxv_equal(chart_get(tip, "seriesId"), series_id)
+                         ? x_number(tip, "dataIndex", -1)
+                         : -1;
     PieArc *angles =
         pie_angles(data, series_id, chart_get(props, "hiddenItems"),
                    chart_get(series, "sortingValues"), start, end, &padding);
@@ -668,8 +672,11 @@ static zx_value draw_pies(zx_value self, zx_value args) {
       u_set(drawn, "d", zxv_string(path.data));
       int focused = !x_missing(current) && i == (size_t)u_int(current, 0) &&
                     j == (size_t)u_int(current, 1);
-      if (processed || focused) {
+      if (processed || focused || tip_row == j) {
         item = slice_detail(series, series_id, item, j, fill, arc, pad);
+      }
+      if (tip_row == j) {
+        u_set(focus, "tipSlice", item);
       }
       if (focused) {
         u_set(focus, "slice", item);
@@ -740,9 +747,7 @@ static zx_value draw_pies(zx_value self, zx_value args) {
   }
   if (hover) {
     zx_value move = zxv_bind(move_slice, zxv_list(props, rings, u_at(self, 1)));
-    u_attr(svg, "onPointerMove", move);
-    u_attr(svg, "onPointerDown", move);
-    u_attr(svg, "onPointerLeave", zxv_bind(leave_slice, props));
+    x_hover_events(props, svg, move, zxv_bind(leave_slice, props));
   }
   ChartText box = {zxv_undefined(), 0};
   chart_append(&box, "0 0 ");
@@ -756,7 +761,7 @@ static zx_value draw_pies(zx_value self, zx_value args) {
 
 static zx_value pie_chart(zx_value hooks, zx_value args) {
   zx_value props = x_visibility(u_at(args, 0), hooks, "pie");
-  props = x_hover(props, hooks);
+  props = x_hover(props, hooks, zxv_string("pie"));
   return x_chart_custom(props, hooks, zxv_string("pie"), draw_pies,
                         "MuiChartsWrapper-root MuiPieChart-wrapper", pie_legend, 1);
 }

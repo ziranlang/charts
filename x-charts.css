@@ -109,3 +109,36 @@ button.MuiChartsLegend-series {
 .MuiChartsLegend-series.MuiChartsLegend-hidden {
   opacity: 0.5;
 }
+.MuiChartsTooltip-root {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  pointer-events: none;
+  z-index: 1;
+}
+.MuiChartsTooltip-paper {
+  background: var(--mui-surface, #fff);
+  color: var(--mui-text, #17212b);
+  box-shadow: 0 2px 8px #0003;
+  padding: 8px;
+  border-radius: 4px;
+  font-size: 14px;
+}
+.MuiChartsTooltip-table caption {
+  text-align: left;
+  font-weight: 600;
+}
+.MuiChartsTooltip-cell {
+  padding: 2px 4px;
+  text-align: left;
+  font-weight: 400;
+}
+.MuiChartsTooltip-valueCell {
+  text-align: right;
+  font-weight: 600;
+}
+.MuiChartsTooltip-markContainer {
+  display: inline-flex;
+  margin-right: 6px;
+  vertical-align: middle;
+}

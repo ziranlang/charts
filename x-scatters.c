@@ -385,9 +385,7 @@ static zx_value draw_scatters(zx_value self, zx_value args) {
     }
     if (hover) {
       zx_value move = zxv_bind(scatter_move, captured);
-      u_attr(svg, "onPointerMove", move);
-      u_attr(svg, "onPointerDown", move);
-      u_attr(svg, "onPointerLeave", zxv_bind(scatter_leave, captured));
+      x_hover_events(props, svg, move, zxv_bind(scatter_leave, captured));
     }
   }
   x_axis_events(&frame, svg, NULL);
@@ -403,7 +401,7 @@ static zx_value draw_scatters(zx_value self, zx_value args) {
 static zx_value scatter_chart(zx_value hooks, zx_value args) {
   zx_value props = x_visibility(scatter_props(u_at(args, 0)), hooks, "scatter");
   props = x_axis_hover(props, hooks, 1);
-  props = x_hover(props, hooks);
+  props = x_hover(props, hooks, zxv_string("scatter"));
   return x_chart_custom(props, hooks, zxv_string("scatter"), draw_scatters,
                         "MuiChartsWrapper-root MuiScatterChart-wrapper", scatter_legend,
                         0);

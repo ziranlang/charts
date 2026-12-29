@@ -21,9 +21,23 @@ double x_number(zx_value props, const char *name, double otherwise) {
   return zxv_is_number(value) ? zxv_as_number(value) : otherwise;
 }
 
-zx_value x_hover(zx_value props, zx_value hooks) {
+static int item_trigger(zx_value kind, zx_value trigger) {
+  return u_is(trigger, "item") ||
+         (x_missing(trigger) && (u_is(kind, "pie") || u_is(kind, "scatter")));
+}
+
+zx_value x_hover(zx_value props, zx_value hooks, zx_value kind) {
   zx_value state = zxv_call1(u_get(hooks, "state"), zxv_null());
-  int interactive = u_is(chart_get(props, "highlight"), "series") ||
+  zx_value trigger =
+      chart_get(chart_get(chart_get(props, "slotProps"), "tooltip"), "trigger");
+  int radar = u_is(kind, "radar");
+  zx_value spoke =
+      radar ? zxv_call1(u_get(hooks, "state"), zxv_null()) : zxv_undefined();
+  int follow = radar && (x_missing(trigger) || u_is(trigger, "axis")) &&
+               !zxv_truth(chart_get(props, "loading"));
+  int interactive = (item_trigger(kind, trigger) &&
+                     (radar || u_is_undefined(chart_get(props, "tooltipItem")))) ||
+                    u_is(chart_get(props, "highlight"), "series") ||
                     u_is_function(chart_get(props, "onHighlightChange")) ||
                     u_is_function(chart_get(props, "onTooltipItemChange"));
   zx_value all = chart_get(props, "series");
@@ -32,13 +46,20 @@ zx_value x_hover(zx_value props, zx_value hooks) {
       interactive = !x_missing(chart_get(u_at(all, i), "highlightScope"));
     }
   }
-  if (interactive) {
+  if (interactive || follow) {
     zx_value own = zxv_object(), keys = zxv_keys(props);
     for (size_t i = 0; i < chart_count(keys); i++) {
       zx_value key = u_at(keys, i);
       zxv_set(own, key, zxv_get(props, key));
     }
     props = own;
+    if (follow) {
+      u_set(props, "__radarRow", u_at(spoke, 0));
+      u_set(props, "__setRadarRow", u_at(spoke, 1));
+    }
+    if (!interactive) {
+      return props;
+    }
     u_set(props, "__itemHover", u_at(state, 0));
     u_set(props, "__setItemHover", u_at(state, 1));
     if (u_is_undefined(chart_get(props, "highlightedItem"))) {
@@ -46,6 +67,20 @@ zx_value x_hover(zx_value props, zx_value hooks) {
     }
   }
   return props;
+}
+
+void x_hover_events(zx_value props, zx_value svg, zx_value move, zx_value leave) {
+  u_attr(svg, "onPointerMove", move);
+  u_attr(svg, "onPointerLeave", leave);
+  /* ZX captures a pointer with a down handler. Leave the press available to
+   * the axis and mark click handlers when the chart provides either. */
+  if (!u_is_function(chart_get(props, "onAxisClick")) &&
+      !u_is_function(chart_get(props, "onItemClick")) &&
+      !u_is_function(chart_get(props, "onAreaClick")) &&
+      !u_is_function(chart_get(props, "onLineClick")) &&
+      !u_is_function(chart_get(props, "onMarkClick"))) {
+    u_attr(svg, "onPointerDown", move);
+  }
 }
 
 static int same_point(zx_value a, zx_value b) {
@@ -58,7 +93,7 @@ zx_value x_hover_change(zx_value props, zx_value item) {
   zx_value tip = chart_get(props, "onTooltipItemChange"),
            highlight = chart_get(props, "onHighlightChange");
   if (!same_point(previous, item)) {
-    if (u_is_function(tip)) {
+    if (u_is_function(tip) && x_missing(chart_get(props, "radar"))) {
       zxv_call1(tip, item);
     }
     zxv_call1(chart_get(props, "__setItemHover"), item);
@@ -311,6 +346,19 @@ static zx_value numbers_until(size_t length) {
   return numbers;
 }
 
+/* Hover and controlled tooltip selections use the same generated IDs as the axes. */
+static zx_value axis_key(zx_value config, int given, int upright, size_t i) {
+  zx_value id = chart_get(config, "id");
+  if (!x_missing(id)) {
+    return id;
+  }
+  if (!given) {
+    return zxv_string(upright ? "DEFAULT_Y_AXIS_KEY" : "DEFAULT_X_AXIS_KEY");
+  }
+  return u_number_suffix(
+      zxv_string(upright ? "defaultized-y-axis-" : "defaultized-x-axis-"), i, "");
+}
+
 /* AXES, with the space that they take from each side. POINTS makes the level axis
  * of the lines, whose usual scale is one of points. */
 static XAxis *read_axes(XFrame *frame, int upright, int categories, int points,
@@ -327,13 +375,7 @@ static XAxis *read_axes(XFrame *frame, int upright, int categories, int points,
   for (size_t i = 0; i < *count; i++) {
     XAxis *axis = &axes[i];
     axis->config = u_at(configs, i);
-    /* An axis the chart holds without any has the name the original gives it. */
-    axis->id =
-        x_or(chart_get(axis->config, "id"),
-             !given ? zxv_string(upright ? "DEFAULT_Y_AXIS_KEY" : "DEFAULT_X_AXIS_KEY")
-                    : u_number_suffix(zxv_string(upright ? "defaultized-y-axis-"
-                                                         : "defaultized-x-axis-"),
-                                      (double)i, ""));
+    axis->id = axis_key(axis->config, given, upright, i);
     axis->upright = upright;
     zx_value type = chart_get(axis->config, "scaleType");
     if (u_is_undefined(type)) {
@@ -1521,6 +1563,8 @@ static zx_value x_legend_mark(zx_value type, zx_value color, zx_value class_name
   return mark;
 }
 
+#include "x-tooltip.h"
+
 static zx_value legend_props(zx_value props) {
   return chart_get(chart_get(props, "slotProps"), "legend");
 }
@@ -1771,8 +1815,24 @@ zx_value x_chart_custom(zx_value props, zx_value hooks, zx_value kind, XDraw dra
                            zxv_truth(chart_get(props, "disableKeyboardNavigation"))
                        ? zxv_undefined()
                        : zxv_record("current", u_at(state, 0));
+  if (pie) {
+    zx_value item = chart_get(props, "tooltipItem");
+    if (u_is_undefined(item)) {
+      item = chart_get(props, "__itemHover");
+    }
+    if (!x_missing(item)) {
+      if (x_missing(focus)) {
+        focus = zxv_object();
+      }
+      u_set(focus, "tipItem", item);
+    }
+  }
   zx_value layers = draw(zxv_list(props, id, u_at(size, 0), focus), zxv_undefined());
   chart_keyboard(props, state, kind, id, layers, focus);
+  zx_value tooltip = x_tooltip(props, kind, chart_get(focus, "tipSlice"));
+  if (!x_missing(tooltip)) {
+    u_push(layers, tooltip);
+  }
   zx_value surface =
       u_node("div", "MuiChartsLayerContainer-root MuiChartsSurface-root", layers);
   u_attr(surface, "onLayout", zxv_bind(sized, size));
