@@ -192,18 +192,14 @@ static zx_value pie_legend(zx_value props) {
       if (x_missing(label)) {
         continue;
       }
-      zx_value circle =
-          zxv_record("className", zxv_string("MuiChartsLabelMark-fill"), "r",
-                     zxv_number(7.5), "cx", zxv_number(7.5), "cy", zxv_number(7.5));
-      u_set(circle, "fill", slice_color(props, series, item, j));
-      zx_value drawing =
-          u_node("svg", "", u_element(zxv_string("circle"), circle, zxv_array()));
-      u_attr(drawing, "viewBox", zxv_string("0 0 15 15"));
-      zx_value mark = u_node(
-          "div",
-          "MuiChartsLabelMark-root MuiChartsLabelMark-circle MuiChartsLegend-mark",
-          drawing);
-      u_attr(mark, "aria-hidden", zxv_string("true"));
+      /* MUI assigns the default to each slice before resolving its series. */
+      zx_value type = chart_get(item, "labelMarkType");
+      if (u_is_undefined(type)) {
+        type = zxv_string("circle");
+      }
+      zx_value mark = x_legend_mark(
+          x_or(type, x_or(chart_get(series, "labelMarkType"), zxv_string("circle"))),
+          slice_color(props, series, item, j), zxv_string(""));
       zx_value text =
           u_node("span", "MuiChartsLabel-root MuiChartsLegend-label", label);
       zx_value li =
@@ -318,7 +314,7 @@ static zx_value draw_pies(zx_value self, zx_value args) {
   for (size_t i = 0; i < u_length(names); i++) {
     u_push(nodes, u_at(names, i));
   }
-  zx_value svg = u_node("svg", "MuiChartsSvgLayer-root", nodes);
+  zx_value svg = x_svg_layer(props, nodes);
   ChartText box = {zxv_undefined(), 0};
   chart_append(&box, "0 0 ");
   chart_append_point(&box, width, " ", height);

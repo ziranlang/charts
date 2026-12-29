@@ -52,17 +52,9 @@ static zx_value scatter_legend(zx_value props) {
       continue;
     }
     zx_value class_name, color = x_color(props, series, i, &class_name);
-    zx_value circle =
-        zxv_record("className", zxv_string("MuiChartsLabelMark-fill"), "r",
-                   zxv_number(7.5), "cx", zxv_number(7.5), "cy", zxv_number(7.5));
-    u_set(circle, "fill", color);
-    zx_value drawing =
-        u_node("svg", "", u_element(zxv_string("circle"), circle, zxv_array()));
-    u_attr(drawing, "viewBox", zxv_string("0 0 15 15"));
-    zx_value mark = u_node(
-        "div", "MuiChartsLabelMark-root MuiChartsLabelMark-circle MuiChartsLegend-mark",
-        drawing);
-    u_attr(mark, "aria-hidden", zxv_string("true"));
+    zx_value mark =
+        x_legend_mark(x_or(chart_get(series, "labelMarkType"), zxv_string("circle")),
+                      color, class_name);
     zx_value text = u_node("span", "MuiChartsLabel-root MuiChartsLegend-label", label);
     zx_value li = u_node("li", "MuiChartsLegend-item",
                          u_node("div", "MuiChartsLegend-series", zxv_list(mark, text)));
@@ -156,8 +148,9 @@ static zx_value draw_scatters(zx_value self, zx_value args) {
       u_push(marks, u_element(zxv_string("circle"), mark, zxv_array()));
     }
     if (connected) {
-      zx_value stroke = zxv_record("stroke", color, "stroke-width", zxv_number(2),
-                                   "fill", zxv_string("none"), "d", chart_finish(&path));
+      zx_value stroke =
+          zxv_record("stroke", color, "stroke-width", zxv_number(2), "fill",
+                     zxv_string("none"), "d", chart_finish(&path));
       u_set(stroke, "className", zxv_string("MuiScatterChart-line"));
       zx_value children = zxv_list(u_element(zxv_string("path"), stroke, zxv_array()));
       for (size_t j = 0; j < chart_count(marks); j++) {
@@ -183,7 +176,7 @@ static zx_value draw_scatters(zx_value self, zx_value args) {
   ChartText box = {zxv_undefined(), 0};
   chart_append(&box, "0 0 ");
   chart_append_point(&box, frame.width, " ", frame.height);
-  zx_value svg = u_node("svg", "MuiChartsSvgLayer-root", nodes);
+  zx_value svg = x_svg_layer(props, nodes);
   u_attr(svg, "viewBox", chart_finish(&box));
   u_number(u_get(svg, "props"), "width", frame.width);
   u_number(u_get(svg, "props"), "height", frame.height);

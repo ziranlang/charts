@@ -86,8 +86,8 @@ void x_measure_lines(XStacks *stacks, XFrame *frame) {
         continue;
       }
       if ((values->logarithmic && !(series->end[j] > 0)) ||
-          (names->logarithmic && (j >= chart_count(names->data) ||
-                                  !(u_at_number(names->data, j) > 0)))) {
+          (names->logarithmic &&
+           (j >= chart_count(names->data) || !(u_at_number(names->data, j) > 0)))) {
         continue;
       }
       const double bottom = series->start[j];
@@ -877,7 +877,7 @@ static zx_value draw_lines(zx_value self, zx_value args) {
   ChartText box = {zxv_undefined(), 0};
   chart_append(&box, "0 0 ");
   chart_append_point(&box, frame.width, " ", frame.height);
-  zx_value svg = u_node("svg", "MuiChartsSvgLayer-root", nodes);
+  zx_value svg = x_svg_layer(props, nodes);
   u_attr(svg, "viewBox", chart_finish(&box));
   u_number(u_get(svg, "props"), "width", frame.width);
   u_number(u_get(svg, "props"), "height", frame.height);

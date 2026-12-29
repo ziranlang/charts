@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Draw custom SVG children and legend symbols across X Charts.
+- Order large stacks faster while keeping tied series in input order.
 - Plot positive values on logarithmic X Charts axes with matching ticks and grid lines.
 - Set individual bubble radii, connect scatter points and overlay trend lines.
 - Show pie, ring, scatter and bubble charts, and plot series against separate labeled axes.

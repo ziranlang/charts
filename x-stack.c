@@ -1,4 +1,5 @@
 #include "x-stack.h"
+#include "x-order.h"
 
 #include <math.h>
 #include <stdlib.h>
@@ -30,18 +31,6 @@ static size_t peak(XSeries *series) {
     }
   }
   return at;
-}
-
-static void sort_by(size_t *order, size_t count, const double *keys) {
-  for (size_t i = 1; i < count; i++) {
-    const size_t moved = order[i];
-    size_t at = i;
-    while (at && keys[order[at - 1]] > keys[moved]) {
-      order[at] = order[at - 1];
-      at--;
-    }
-    order[at] = moved;
-  }
 }
 
 static void turn(size_t *order, size_t count) {
@@ -81,6 +70,7 @@ static void inside_out(size_t *order, size_t count, const double *sums) {
  * its first stack by d3, then stacks the drawn one by the index that the first stack
  * reported for every series, which is the inverse of its order. */
 static void stack_order(XSeries **members, size_t count, zx_value kind, size_t *order) {
+  size_t *at = chart_allocate(count, sizeof *at);
   double *keys = chart_allocate(count, sizeof *keys);
   const int by_peak = u_is(kind, "appearance") || u_is(kind, "insideOut");
   for (size_t i = 0; i < count; i++) {
@@ -88,7 +78,7 @@ static void stack_order(XSeries **members, size_t count, zx_value kind, size_t *
     keys[i] = by_peak ? (double)peak(members[i]) : total(members[i]);
   }
   if (by_peak || u_is(kind, "ascending") || u_is(kind, "descending")) {
-    sort_by(order, count, keys);
+    sort_by(order, count, keys, at);
   }
   if (u_is(kind, "insideOut")) {
     for (size_t i = 0; i < count; i++) {
@@ -99,7 +89,6 @@ static void stack_order(XSeries **members, size_t count, zx_value kind, size_t *
     turn(order, count);
   }
   /* The position of every member in that order, which the original stacks by. */
-  size_t *at = chart_allocate(count, sizeof *at);
   for (size_t i = 0; i < count; i++) {
     at[order[i]] = i;
   }

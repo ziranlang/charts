@@ -25,6 +25,8 @@ import type { ClickEvent } from "ziran";
 // The charts of MUI X Charts, with its names and its look. What it can do and is not
 // here yet has no type, so a program that uses it does not compile.
 
+type LabelMarkType = "circle" | "square" | "line" | "line+mark";
+
 type AxisId = string | number;
 type SeriesId = string | number;
 type Row = Record<string, unknown>;
@@ -129,6 +131,7 @@ export interface BarSeries {
     value: number | null,
     context: { dataIndex: number }
   ) => string | null;
+  labelMarkType?: LabelMarkType;
   label?: string | ((location: "tooltip" | "legend") => string);
   color?: string;
   layout?: "horizontal" | "vertical";
@@ -152,6 +155,7 @@ export interface ChartsMargin {
 }
 
 interface CommonChartProps {
+  children?: unknown;
   id?: string;
   className?: string;
   /** Without it the chart is as wide as the element around it. */
@@ -208,6 +212,7 @@ export interface LineSeries {
   /** The rows of the dataset, which the original leaves untyped. */
   valueGetter?: (item: any) => number | null;
   valueFormatter?: (value: number | null, context: { dataIndex: number }) => string;
+  labelMarkType?: LabelMarkType;
   label?: string | ((location: "tooltip" | "legend") => string);
   color?: string;
   xAxisId?: AxisId;
@@ -238,7 +243,6 @@ export const LineChart = x_line_chart as (props: LineChartProps) => JSX.Element;
 
 /** One plot of a composed chart, which the container holds with the rest. */
 export interface ChartsContainerProps extends CommonChartProps {
-  children?: unknown;
   xAxis?: readonly XAxis[];
   yAxis?: readonly YAxis[];
 }
@@ -271,11 +275,13 @@ export const ChartsGrid = x_charts_grid as (props: ChartsGridProps) => JSX.Eleme
 export interface PieItem {
   id?: SeriesId;
   value: number;
+  labelMarkType?: LabelMarkType;
   label?: string | ((location: "arc" | "tooltip" | "legend") => string);
   color?: string;
 }
 
 export interface PieSeries {
+  labelMarkType?: LabelMarkType;
   type?: "pie";
   id?: SeriesId;
   data: readonly PieItem[];
@@ -301,7 +307,6 @@ export interface PieSeries {
 
 export interface PieChartProps extends CommonChartProps {
   series: readonly PieSeries[];
-  children?: unknown;
 }
 
 export const PieChart = x_pie_chart as (props: PieChartProps) => JSX.Element;
@@ -324,6 +329,7 @@ export interface ScatterSeries {
   line?: boolean;
   /** Default radius in SVG units (4). Set to zero for a line-only series. */
   markerSize?: number;
+  labelMarkType?: LabelMarkType;
   label?: string | ((location: "tooltip" | "legend") => string);
   color?: string;
   xAxisId?: AxisId;
@@ -337,7 +343,6 @@ export interface ScatterChartProps extends CommonChartProps {
   series: readonly ScatterSeries[];
   xAxis?: readonly (XAxis<number> & { scaleType?: "linear" | "log" })[];
   yAxis?: readonly (YAxis<number> & { scaleType?: "linear" | "log" })[];
-  children?: unknown;
 }
 
 export const ScatterChart = x_scatter_chart as (
@@ -367,6 +372,7 @@ export interface RadarSeries {
   type?: "radar";
   id?: SeriesId;
   data: readonly (number | null)[];
+  labelMarkType?: LabelMarkType;
   label?: string | ((location: "tooltip" | "legend") => string);
   color?: string;
   /** Whether the line of the series carries a mark on every metric. */

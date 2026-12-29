@@ -58,6 +58,8 @@ zx_value x_axes(XFrame *frame);
 zx_value x_draw_axis(XFrame *frame, XAxis *axis);
 zx_value x_overlay(XFrame *frame, int empty);
 zx_value x_series_id(zx_value series, size_t index);
+zx_value x_svg_layer(zx_value props, zx_value nodes);
+zx_value x_legend_mark(zx_value type, zx_value color, zx_value class_name);
 zx_value x_color(zx_value props, zx_value series, size_t index, zx_value *class_name);
 zx_value x_label(zx_value series, const char *place);
 zx_value x_category(XAxis *axis, zx_value value);
@@ -67,7 +69,7 @@ zx_value x_chart_marks(zx_value props, zx_value hooks, zx_value description, XDr
                        const char *root, int lines);
 /* A chart with the legend of its own kind: GIVEN holds the legend element, or
  * nothing, for the shared one that LINES draws. */
-zx_value x_chart_custom(zx_value props, zx_value hooks, zx_value description, XDraw draw,
-                        const char *root, zx_value given, int lines);
+zx_value x_chart_custom(zx_value props, zx_value hooks, zx_value description,
+                        XDraw draw, const char *root, zx_value given, int lines);
 
 #endif
