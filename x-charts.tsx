@@ -556,6 +556,14 @@ interface SeriesVisibility<T extends string> {
 
 export interface ScatterChartProps
   extends CommonChartProps, SeriesVisibility<"scatter"> {
+  hitAreaRadius?: number | "item";
+  disableHitArea?: boolean;
+  /** @deprecated MUI 9.20 uses disableHitArea. */
+  disableClosestPoint?: boolean;
+  /** @deprecated MUI 9.20 uses disableHitArea. */
+  disableVoronoi?: boolean;
+  onHighlightChange?: (item: ScatterItemIdentifier | null) => void;
+  onTooltipItemChange?: (item: ScatterItemIdentifier | null) => void;
   onItemClick?: (event: ClickEvent, item: ScatterItemIdentifier) => void;
   zAxis?: readonly {
     id?: AxisId;
