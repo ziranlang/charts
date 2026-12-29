@@ -114,6 +114,15 @@ interface AxisPresentation {
 }
 
 interface CommonAxis<V> extends AxisPresentation {
+  groups?: readonly {
+    getValue: (value: V, index: number) => string | number;
+    tickSize?: number;
+    tickLabelStyle?: ChartsTextStyle;
+  }[];
+  ordinalTimeTicks?: readonly (
+    | "years"
+    | { isTick: (previous: V, value: V) => boolean; format: (value: V) => string }
+  )[];
   hideTooltip?: boolean;
   ignoreTooltip?: boolean;
   colorMap?: ColorMap<V>;

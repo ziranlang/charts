@@ -697,6 +697,8 @@ void x_axis_highlights(XFrame *frame, zx_value nodes, int lines, int horizontal)
 typedef struct XTick {
   double at, label_at; /* The label is LABEL_AT away from the tick. */
   zx_value value, text;
+  size_t level;
+  int skip;
 } XTick;
 
 static zx_value written(XAxis *axis, zx_value value, zx_value usual,
@@ -932,8 +934,112 @@ static zx_value symlog_label(XAxis *axis, XSymTicks *ticks, double value) {
   return value < 0 && zxv_truth(label) ? zxv_concat(zxv_string("−"), label) : label;
 }
 
+/* Coalesce only adjacent equal categories. A shared boundary belongs to the
+ * outermost group, while labels stay centered over the original run. */
+static XTick *group_ticks(XAxis *axis, zx_value groups, size_t *count) {
+  XScale scale = axis->scale;
+  zx_value values = scale.values, interval = chart_get(axis->config, "tickInterval");
+  if (zxv_is_array(interval)) {
+    values = interval;
+  } else if (u_is_function(interval)) {
+    values = zxv_array();
+    for (size_t i = 0; i < chart_count(scale.values); i++) {
+      zx_value v = u_at(scale.values, i);
+      if (zxv_truth(zxv_call2(interval, v, zxv_number(i)))) {
+        u_push(values, v);
+      }
+    }
+  }
+  size_t n = chart_count(values), levels = chart_count(groups);
+  XTick *ticks = chart_allocate(n * levels + 2, sizeof *ticks);
+  size_t *boundary = chart_allocate(n, sizeof *boundary), used = 0;
+  double sign = scale.backwards ? -1 : 1;
+  double low = fmin(scale.from, scale.to), high = fmax(scale.from, scale.to);
+  if (axis->band) {
+    ticks[used].at = sign > 0 ? low : high;
+    ticks[used].text = zxv_undefined();
+    ticks[used++].level = levels - 1;
+  }
+  double part = within_band(chart_get(axis->config, "tickPlacement"));
+  zx_value labels = chart_get(axis->config, "tickLabelPlacement");
+  double label_part = x_missing(labels) ? 0.5 : within_band(labels);
+  for (size_t level = 0; level < levels; level++) {
+    zx_value getter = chart_get(u_at(groups, level), "getValue");
+    size_t start = 0;
+    for (size_t i = 0; i < n; i++) {
+      zx_value v = u_at(values, i), label = zxv_call2(getter, v, zxv_number(i));
+      if (!i || !zxv_equal(label, ticks[used - 1].value)) {
+        start = i;
+        if (boundary[i]) {
+          ticks[boundary[i] - 1].skip = 1;
+        }
+        XTick *t = &ticks[used++];
+        boundary[i] = used;
+        t->level = level;
+        t->value = label;
+        t->text = zxv_to_string(label);
+        t->at = x_band_place(scale, v) - (scale.step - scale.bandwidth) / 2 +
+                part * scale.step;
+      }
+      ticks[used - 1].label_at = scale.step * (i - start + 1) * (label_part - part);
+    }
+  }
+  if (axis->band) {
+    if (used > 1) {
+      ticks[1].skip = 1;
+    }
+    ticks[used].at = sign > 0 ? high : low;
+    ticks[used].text = zxv_undefined();
+    ticks[used++].level = levels - 1;
+  }
+  free(boundary);
+  *count = used;
+  return ticks;
+}
+
+static XTick *time_ticks(XAxis *axis, zx_value frequencies, size_t *count) {
+  XScale scale = axis->scale;
+  size_t n = chart_count(scale.values);
+  XTick *ticks = chart_allocate(n, sizeof *ticks);
+  for (size_t i = 1; i < n; i++) {
+    zx_value prev = u_at(scale.values, i - 1), v = u_at(scale.values, i);
+    for (size_t j = 0; j < chart_count(frequencies); j++) {
+      zx_value frequency = u_at(frequencies, j), text;
+      if (u_is(frequency, "years")) {
+        zx_value year = zxv_method0(v, "getFullYear");
+        if (zxv_equal(year, zxv_method0(prev, "getFullYear"))) {
+          continue;
+        }
+        text = zxv_to_string(year);
+      } else {
+        if (!u_is_function(chart_get(frequency, "isTick")) ||
+            !zxv_truth(zxv_call2(u_get(frequency, "isTick"), prev, v))) {
+          continue;
+        }
+        text = zxv_call1(u_get(frequency, "format"), v);
+      }
+      XTick *t = &ticks[(*count)++];
+      t->value = v;
+      t->text = text;
+      t->at = x_band_place(scale, v) + scale.bandwidth / 2;
+      break;
+    }
+  }
+  return ticks;
+}
+
 static XTick *ticks_of(XFrame *frame, XAxis *axis, int with_grid, size_t *count) {
   *count = 0;
+  if (axis->band || axis->point) {
+    zx_value groups = chart_get(axis->config, "groups"),
+             times = chart_get(axis->config, "ordinalTimeTicks");
+    if (!with_grid && chart_count(groups)) {
+      return group_ticks(axis, groups, count);
+    }
+    if (zxv_is_array(times) && u_is_object(chart_at(axis->scale.values, 0))) {
+      return time_ticks(axis, times, count);
+    }
+  }
   if (axis->band) {
     return band_ticks(frame, axis, with_grid, count);
   }
@@ -1363,7 +1469,12 @@ static zx_value draw_axis(XFrame *frame, XAxis *axis, zx_value slots,
   for (size_t i = 0; i < count; i++) {
     texts[i] = zxv_undefined();
   }
-  if (upright) {
+  zx_value groups = chart_get(axis->config, "groups");
+  if (chart_count(groups)) {
+    for (size_t i = 0; i < count; i++) {
+      texts[i] = ticks[i].text;
+    }
+  } else if (upright) {
     upright_labels(frame, axis, look, ticks, count, texts);
   } else {
     level_labels(frame, axis, look, ticks, count, texts);
@@ -1375,24 +1486,33 @@ static zx_value draw_axis(XFrame *frame, XAxis *axis, zx_value slots,
     if (upright && !shown) {
       continue;
     }
-    if (!look.no_ticks && shown) {
-      zx_value line = upright
-                          ? crisp_line("MuiChartsAxis-tick", 0, 0, way * look.tick, 0)
-                          : crisp_line("MuiChartsAxis-tick", 0, 0, 0, way * look.tick);
+    zx_value config = chart_at(groups, tick.level);
+    double length = x_number(config, "tickSize", look.tick * (2 * tick.level + 1));
+    if (!look.no_ticks && shown && !tick.skip) {
+      zx_value line = upright ? crisp_line("MuiChartsAxis-tick", 0, 0, way * length, 0)
+                              : crisp_line("MuiChartsAxis-tick", 0, 0, 0, way * length);
       u_push(parts, mark.custom ? axis_rule(mark, line) : line);
     }
     if (!u_is_undefined(texts[i])) {
-      const double away = way * (look.tick + (upright ? 2 : 3));
+      const double away = way * (length + (upright ? 2 : 3));
       const double x = upright ? away : tick.label_at,
                    y = upright ? tick.label_at : away;
+      XText style = look.labels;
+      if (u_is_object(config)) {
+        style = own_text(style, chart_get(config, "tickLabelStyle"));
+        css = text_style(style);
+      }
       if (u_is_undefined(css)) {
         css = text_style(look.labels);
       }
-      u_push(parts, value.custom ? axis_text(value, look.labels, texts[i], x, y, css)
-                                 : styled_text(look.labels, texts[i], x, y, css));
+      u_push(parts, value.custom ? axis_text(value, style, texts[i], x, y, css)
+                                 : styled_text(style, texts[i], x, y, css));
     }
     zx_value container = group("MuiChartsAxis-tickContainer", upright ? 0 : tick.at,
                                upright ? tick.at : 0, 1, parts);
+    if (chart_count(groups)) {
+      u_attr(container, "data-group-index", zxv_number(tick.level));
+    }
     if (zxv_truth(container_class)) {
       add_class(container, container_class);
     }

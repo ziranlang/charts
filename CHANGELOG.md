@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Group adjacent categories on either axis and center ordinal date ticks on year changes.
 - Apply custom series processors to charts and initialize radar API refs.
 - Plot signed values on symmetric log axes and pick points faster on ordered lines and areas.
 - Show item and axis tooltips with formatted values, sorting, custom classes and controlled selections.
