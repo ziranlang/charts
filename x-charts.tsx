@@ -336,6 +336,8 @@ export interface LineChartProps extends CommonChartProps {
   series: readonly LineSeries[];
   xAxis?: readonly XAxis[];
   yAxis?: readonly YAxis[];
+  onLineClick?: (event: ClickEvent, item: LineItemIdentifier) => void;
+  onAreaClick?: (event: ClickEvent, item: LineItemIdentifier) => void;
   /** Where a mark of a line stands, which a chart of lines draws last. */
   onMarkClick?: (event: ClickEvent, item: LineItemIdentifier) => void;
 }
@@ -549,6 +551,7 @@ export interface RadarItemIdentifier {
 }
 
 export interface RadarChartProps extends CommonChartProps {
+  onAreaClick?: (event: ClickEvent, item: RadarItemIdentifier) => void;
   onMarkClick?: (event: ClickEvent, item: RadarItemIdentifier) => void;
   series: readonly RadarSeries[];
   radar: RadarConfig;

@@ -1130,6 +1130,37 @@ void x_polar_overlay(zx_value props, zx_value nodes, double x, double y) {
   }
 }
 
+/* A path's bounding box includes unpainted space. Count signed crossings
+ * for the SVG nonzero fill rule and measure distance to the stroke. */
+int x_path_hit(zx_value points, double x, double y, int closed, double radius) {
+  size_t n = u_length(points);
+  if (n < 4) {
+    return 0;
+  }
+  int winding = 0;
+  double ax = u_at_number(points, n - 2), ay = u_at_number(points, n - 1);
+  for (size_t i = 0; i < n; i += 2) {
+    const double bx = u_at_number(points, i), by = u_at_number(points, i + 1);
+    const double dx = bx - ax, dy = by - ay;
+    if (closed && (ay > y) != (by > y) && x < ax + (y - ay) * dx / dy) {
+      winding += by > ay ? 1 : -1;
+    }
+    if ((closed || i) && x >= fmin(ax, bx) - radius && x <= fmax(ax, bx) + radius) {
+      const double length = dx * dx + dy * dy;
+      const double t =
+          length ? chart_max(0, chart_min(1, ((x - ax) * dx + (y - ay) * dy) / length))
+                 : 0;
+      const double ex = x - ax - t * dx, ey = y - ay - t * dy;
+      if (ex * ex + ey * ey <= radius * radius) {
+        return 1;
+      }
+    }
+    ax = bx;
+    ay = by;
+  }
+  return winding != 0;
+}
+
 static zx_value click_item(zx_value self, zx_value args) {
   zx_value callback = u_at(self, 0), event = u_at(args, 0), item = u_at(self, 1);
   return zxv_call2(callback, event, item);

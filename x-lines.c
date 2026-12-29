@@ -154,19 +154,62 @@ static int curve_kind(zx_value config) {
   return CURVE_MONOTONE_X;
 }
 
-static void bejen(ChartText *path, double x1, double y1, double x2, double y2, double x,
-                  double y) {
-  chart_append(path, "C");
-  chart_append_point(path, x1, ",", y1);
-  chart_append(path, ",");
-  chart_append_point(path, x2, ",", y2);
-  chart_append(path, ",");
-  chart_append_point(path, x, ",", y);
+/* Only interactive plots retain their flattened subpaths for hit testing. */
+typedef struct XLinePath {
+  ChartText svg;
+  zx_value runs, points;
+} XLinePath;
+
+typedef struct XPlots {
+  zx_value hits;
+  zx_value *outlines;
+} XPlots;
+
+static void vertex(zx_value points, double x, double y) {
+  u_push(points, zxv_number(x));
+  u_push(points, zxv_number(y));
 }
 
-static void linjen(ChartText *path, double x, double y) {
-  chart_append(path, "L");
-  chart_append_point(path, x, ",", y);
+/* Subdivide until both controls are within a fraction of a pixel of the
+ * corresponding positions on a straight segment. */
+static void flatten(zx_value points, XDot a, XDot b, XDot c, XDot d, int depth) {
+  if (depth >= 12 ||
+      (fabs(3 * b.x - 2 * a.x - d.x) <= 0.25 && fabs(3 * b.y - 2 * a.y - d.y) <= 0.25 &&
+       fabs(3 * c.x - a.x - 2 * d.x) <= 0.25 &&
+       fabs(3 * c.y - a.y - 2 * d.y) <= 0.25)) {
+    vertex(points, d.x, d.y);
+    return;
+  }
+  XDot ab = {(a.x + b.x) / 2, (a.y + b.y) / 2}, bc = {(b.x + c.x) / 2, (b.y + c.y) / 2},
+       cd = {(c.x + d.x) / 2, (c.y + d.y) / 2};
+  XDot left = {(ab.x + bc.x) / 2, (ab.y + bc.y) / 2},
+       right = {(bc.x + cd.x) / 2, (bc.y + cd.y) / 2};
+  XDot middle = {(left.x + right.x) / 2, (left.y + right.y) / 2};
+  flatten(points, a, ab, left, middle, depth + 1);
+  flatten(points, middle, right, cd, d, depth + 1);
+}
+
+static void bejen(XLinePath *path, double x1, double y1, double x2, double y2, double x,
+                  double y) {
+  if (!u_is_undefined(path->runs)) {
+    size_t n = u_length(path->points);
+    XDot a = {u_at_number(path->points, n - 2), u_at_number(path->points, n - 1)};
+    flatten(path->points, a, (XDot){x1, y1}, (XDot){x2, y2}, (XDot){x, y}, 0);
+  }
+  chart_append(&path->svg, "C");
+  chart_append_point(&path->svg, x1, ",", y1);
+  chart_append(&path->svg, ",");
+  chart_append_point(&path->svg, x2, ",", y2);
+  chart_append(&path->svg, ",");
+  chart_append_point(&path->svg, x, ",", y);
+}
+
+static void linjen(XLinePath *path, double x, double y) {
+  if (!u_is_undefined(path->runs)) {
+    vertex(path->points, x, y);
+  }
+  chart_append(&path->svg, "L");
+  chart_append_point(&path->svg, x, ",", y);
 }
 
 static double way_of(double value) {
@@ -200,7 +243,7 @@ static double slope2(const XDot *from, const XDot *to, double t, int upright) {
 }
 
 /* One cubic of the Hermite kind, from a slope at each of its ends. */
-static void hermite(ChartText *path, const XDot *from, const XDot *to, double t0,
+static void hermite(XLinePath *path, const XDot *from, const XDot *to, double t0,
                     double t1, int upright) {
   const double dx = (upright ? to->y - from->y : to->x - from->x) / 3;
   if (upright) {
@@ -213,7 +256,7 @@ static void hermite(ChartText *path, const XDot *from, const XDot *to, double t0
 }
 
 /* d3's curveMonotoneX, and its upright sibling, over one run of points. */
-static void monotone(ChartText *path, const XDot *points, size_t count, int upright) {
+static void monotone(XLinePath *path, const XDot *points, size_t count, int upright) {
   if (count < 2) {
     return;
   }
@@ -237,7 +280,7 @@ static void monotone(ChartText *path, const XDot *points, size_t count, int upri
 }
 
 /* d3's curveNatural, which a cubic with free ends draws. */
-static void natural(ChartText *path, const XDot *points, size_t count) {
+static void natural(XLinePath *path, const XDot *points, size_t count) {
   const size_t n = count - 1;
   const double *sides[2];
   double *xs = chart_allocate(count, sizeof *xs),
@@ -300,7 +343,7 @@ static double length_of(const XDot *from, const XDot *to, double alpha) {
 }
 
 /* d3's curveCatmullRom, whose alpha is one half here. */
-static void catmull_rom(ChartText *path, const XDot *points, size_t count) {
+static void catmull_rom(XLinePath *path, const XDot *points, size_t count) {
   const double alpha = 0.5;
   for (size_t i = 0; i + 1 < count; i++) {
     const XDot *from = &points[i], *to = &points[i + 1];
@@ -327,7 +370,7 @@ static void catmull_rom(ChartText *path, const XDot *points, size_t count) {
 /* The curves of a step, which stand still between their points. BEFORE draws
  * the step before the point it reaches, AFTER the one after it. The middle one
  * closes over its last point, as the curve of the original ends. */
-static void steps(ChartText *path, const XDot *points, size_t count, double t) {
+static void steps(XLinePath *path, const XDot *points, size_t count, double t) {
   for (size_t i = 1; i < count; i++) {
     const double at = points[i - 1].x * (1 - t) + points[i].x * t;
     linjen(path, at, points[i - 1].y);
@@ -339,14 +382,19 @@ static void steps(ChartText *path, const XDot *points, size_t count, double t) {
 }
 
 /* One curve of d3 over a run of points. FIRST says whether it opens the path. */
-static void curve(ChartText *path, const XDot *points, size_t count, int kind,
+static void curve(XLinePath *path, const XDot *points, size_t count, int kind,
                   int first) {
   if (!count) {
     return;
   }
   if (first) {
-    chart_append(path, "M");
-    chart_append_point(path, points[0].x, ",", points[0].y);
+    if (!u_is_undefined(path->runs)) {
+      path->points = zxv_array();
+      u_push(path->runs, path->points);
+      vertex(path->points, points[0].x, points[0].y);
+    }
+    chart_append(&path->svg, "M");
+    chart_append_point(&path->svg, points[0].x, ",", points[0].y);
   } else {
     linjen(path, points[0].x, points[0].y);
   }
@@ -400,6 +448,7 @@ typedef struct XRun {
   XDot *points, *bases;
   size_t *rows; /* The row of each point, so a missing one breaks the run. */
   size_t count;
+  int missing_base; /* A valid line point may have an invalid area baseline. */
 } XRun;
 
 static void run_free(XRun *run) {
@@ -417,6 +466,7 @@ static void points_of(XSeries *series, XFrame *frame, XAxis *names, XAxis *value
   run->bases = chart_allocate(full ? full : 1, sizeof *run->bases);
   run->rows = chart_allocate(full ? full : 1, sizeof *run->rows);
   run->count = 0;
+  run->missing_base = 0;
   for (size_t i = 0; i < full; i++) {
     double value;
     const double along = level_place(names, i);
@@ -425,7 +475,11 @@ static void points_of(XSeries *series, XFrame *frame, XAxis *names, XAxis *value
     }
     const double top = x_place(values->scale, series->end[i]);
     const double base = area ? area_base(series, frame, values, i) : 0;
-    if (!u_is_finite(top) || !u_is_finite(base)) {
+    if (!u_is_finite(top)) {
+      continue;
+    }
+    if (!u_is_finite(base)) {
+      run->missing_base = 1;
       continue;
     }
     run->points[run->count] = (XDot){along, top};
@@ -479,7 +533,7 @@ static void stretched(int kind, XAxis *names, const XRun *run, size_t at, size_t
 
 /* One path of the curve of a series over its runs, which a missing value puts
  * apart unless the gaps are bridged. */
-static void path_of(ChartText *path, XAxis *names, XRun *run, int kind, int bridged) {
+static void path_of(XLinePath *path, XAxis *names, XRun *run, int kind, int bridged) {
   size_t at = 0;
   int first = 1;
   while (at < run->count) {
@@ -496,15 +550,95 @@ static void path_of(ChartText *path, XAxis *names, XRun *run, int kind, int brid
     /* A run of one closes over its own point, as the curve of the original
      * ends. */
     if (end - at == 1) {
-      chart_append(path, "Z");
+      chart_append(&path->svg, "Z");
     }
     at = end;
   }
 }
 
+/* Keep the axis data, including missing series rows, after the frame is closed.
+ * The path picks the series. Its horizontal scale picks the source row. */
+static zx_value click_path(zx_value state, zx_value args) {
+  zx_value event = u_at(args, 0), box = chart_bounds(u_at(state, 1));
+  const double x = u_num(event, "clientX") - u_num(box, "x");
+  const double y = u_num(event, "clientY") - u_num(box, "y");
+  zx_value hits = u_at(state, 0), self = zxv_undefined();
+  for (size_t i = u_length(hits); i && u_is_undefined(self); i--) {
+    zx_value hit = u_at(hits, i - 1), runs = u_at(hit, 2);
+    int area = zxv_truth(u_at(hit, 5));
+    for (size_t j = 0; j < u_length(runs); j++) {
+      if (x_path_hit(u_at(runs, j), x, y, area, area ? 0 : 1)) {
+        self = hit;
+        break;
+      }
+    }
+  }
+  if (u_is_undefined(self) || !u_is_function(u_at(self, 0))) {
+    return zxv_undefined();
+  }
+  zx_value data = u_at(self, 3), axis = u_at(self, 4);
+  const double from = u_num(axis, "from"), to = u_num(axis, "to");
+  const size_t count = chart_count(data);
+  size_t row = count;
+  if (!u_is_undefined(u_get(axis, "step"))) {
+    const double step = u_num(axis, "step");
+    const double index = step > 0 ? floor((x - from) / step + u_num(axis, "shift")) : 0;
+    if (index >= 0 && index < count) {
+      row =
+          zxv_truth(u_get(axis, "reverse")) ? count - 1 - (size_t)index : (size_t)index;
+    }
+  } else if (from != to) {
+    const double t = (x - from) / (to - from);
+    double value = u_num(axis, "low") * (1 - t) + u_num(axis, "high") * t;
+    if (zxv_truth(u_get(axis, "log"))) {
+      value = pow(10, value);
+    }
+    double best = 0, closest = 0;
+    for (size_t i = 0; i < count; i++) {
+      const double v = u_at_number(data, i), distance = fabs(v - value);
+      if (u_is_finite(distance) &&
+          (row == count || distance < best || (distance == best && v >= closest))) {
+        row = i;
+        best = distance;
+        closest = v;
+      }
+    }
+  }
+  if (row == count) {
+    return zxv_undefined();
+  }
+  zx_value item = zxv_record("type", zxv_string("line"), "seriesId", u_at(self, 1),
+                             "dataIndex", zxv_number(row));
+  return zxv_call2(u_at(self, 0), event, item);
+}
+
+static void path_click(zx_value drawn, XFrame *frame, XAxis *names, zx_value id,
+                       XPlots *plots, zx_value runs, int area) {
+  zx_value click = chart_get(frame->props, area ? "onAreaClick" : "onLineClick");
+  if (u_is_undefined(runs)) {
+    u_set(drawn, "cursor", zxv_string("unset"));
+    return;
+  }
+  XScale scale = names->scale;
+  zx_value axis =
+      zxv_record("from", zxv_number(scale.from), "to", zxv_number(scale.to));
+  if (names->band || names->point) {
+    u_number(axis, "step", scale.step);
+    u_number(axis, "shift", scale.bandwidth == 0 ? 0.5 : 0);
+    u_set(axis, "reverse", zxv_boolean(names->backwards));
+  } else {
+    u_number(axis, "low", scale.low);
+    u_number(axis, "high", scale.high);
+    u_set(axis, "log", zxv_boolean(scale.logarithmic));
+  }
+  u_push(plots->hits, zxv_list(click, id, runs, names->data, axis, zxv_boolean(area)));
+  u_set(drawn, "cursor", zxv_string(u_is_function(click) ? "pointer" : "unset"));
+  u_set(drawn, "onClick", zxv_bind(click_path, zxv_list(plots->hits, frame->id)));
+}
+
 /* The areas of a chart, each under its line and in a clip of its own. The
  * members of a stack are drawn from the top down, as the original does. */
-static zx_value area_plot(XFrame *frame, XStacks *stacks) {
+static zx_value area_plot(XFrame *frame, XStacks *stacks, XPlots *plots) {
   zx_value nodes = zxv_array();
   for (size_t group = 0; group < stacks->groups; group++) {
     for (size_t i = stacks->count; i-- > 0;) {
@@ -517,7 +651,12 @@ static zx_value area_plot(XFrame *frame, XStacks *stacks) {
       XRun run;
       points_of(series, frame, names, values, 1, &run);
       const int kind = curve_kind(series->config);
-      ChartText path = {zxv_undefined(), 0};
+      XLinePath path = {{zxv_undefined(), 0},
+                        plots && !u_is_undefined(plots->hits) ? zxv_array()
+                                                              : zxv_undefined(),
+                        zxv_undefined()};
+      ChartText outline = {zxv_undefined(), 0};
+      const int reuse = plots && plots->outlines && !run.missing_base;
       size_t at = 0;
       const int bridged = zxv_truth(chart_get(series->config, "connectNulls"));
       const int wide = stretches(kind) && (names->band || names->point);
@@ -528,7 +667,18 @@ static zx_value area_plot(XFrame *frame, XStacks *stacks) {
         }
         XDot *points, *bases;
         stretched(kind, names, &run, at, end, 1, &points, &bases);
-        curve(&path, points, end - at + (wide ? 2 : 0), kind, 1);
+        if (reuse) {
+          XLinePath top = {{zxv_undefined(), 0}, zxv_undefined(), zxv_undefined()};
+          curve(&top, points, end - at + (wide ? 2 : 0), kind, 1);
+          zx_value edge = chart_finish(&top.svg);
+          chart_append_value(&path.svg, edge);
+          chart_append_value(&outline, edge);
+          if (end - at == 1) {
+            chart_append(&outline, "Z");
+          }
+        } else {
+          curve(&path, points, end - at + (wide ? 2 : 0), kind, 1);
+        }
         /* Down to the bottom at the last point, and back along it, which the
          * curve draws over the bottom points the other way around. Its first
          * one opens with the line that the curve makes itself. */
@@ -541,8 +691,11 @@ static zx_value area_plot(XFrame *frame, XStacks *stacks) {
         free(back);
         free(points);
         free(bases);
-        chart_append(&path, "Z");
+        chart_append(&path.svg, "Z");
         at = end;
+      }
+      if (reuse) {
+        plots->outlines[i] = chart_finish(&outline);
       }
       run_free(&run);
       zx_value class_name,
@@ -556,8 +709,8 @@ static zx_value area_plot(XFrame *frame, XStacks *stacks) {
         u_set(drawn, "filter", zxv_string("brightness(120%)"));
       }
       u_set(drawn, "data-series", series->id);
-      u_set(drawn, "d", chart_finish(&path));
-      u_set(drawn, "cursor", zxv_string("unset"));
+      u_set(drawn, "d", chart_finish(&path.svg));
+      path_click(drawn, frame, names, series->id, plots, path.runs, 1);
       u_set(drawn, "data-series-id", series->id);
       u_set(drawn, "className", zxv_string("MuiLineChart-area"));
       u_push(nodes,
@@ -569,7 +722,7 @@ static zx_value area_plot(XFrame *frame, XStacks *stacks) {
 }
 
 /* The lines of a chart, each in a clip of its own. */
-static zx_value line_plot(XFrame *frame, XStacks *stacks) {
+static zx_value line_plot(XFrame *frame, XStacks *stacks, XPlots *plots) {
   zx_value nodes = zxv_array();
   for (size_t i = 0; i < stacks->count; i++) {
     XSeries *series = &stacks->series[i];
@@ -577,13 +730,21 @@ static zx_value line_plot(XFrame *frame, XStacks *stacks) {
       continue;
     }
     XAxis *names = &frame->x[series->x], *values = &frame->y[series->y];
-    XRun run;
-    points_of(series, frame, names, values, 0, &run);
-    const int kind = curve_kind(series->config);
-    const int bridged = zxv_truth(chart_get(series->config, "connectNulls"));
-    ChartText path = {zxv_undefined(), 0};
-    path_of(&path, names, &run, kind, bridged);
-    run_free(&run);
+    XLinePath path = {{zxv_undefined(), 0},
+                      plots && !u_is_undefined(plots->hits) ? zxv_array()
+                                                            : zxv_undefined(),
+                      zxv_undefined()};
+    zx_value stroke = plots && plots->outlines ? plots->outlines[i] : zxv_undefined();
+    if (u_is_undefined(stroke)) {
+      XRun run;
+      points_of(series, frame, names, values, 0, &run);
+      const int kind = curve_kind(series->config);
+      const int bridged = zxv_truth(chart_get(series->config, "connectNulls"));
+
+      path_of(&path, names, &run, kind, bridged);
+      run_free(&run);
+      stroke = chart_finish(&path.svg);
+    }
     zx_value class_name,
         color = x_color(frame->props, series->config, series->index, &class_name);
     /* The clip of the original holds its line inside the plot, whose outside
@@ -593,8 +754,8 @@ static zx_value line_plot(XFrame *frame, XStacks *stacks) {
                    "stroke-width", zxv_number(2), "stroke-linejoin",
                    zxv_string("round"), "fill", zxv_string("none"));
     u_set(drawn, "data-series", series->id);
-    u_set(drawn, "d", chart_finish(&path));
-    u_set(drawn, "cursor", zxv_string("unset"));
+    u_set(drawn, "d", stroke);
+    path_click(drawn, frame, names, series->id, plots, path.runs, 0);
     u_set(drawn, "data-series-id", series->id);
     u_set(drawn, "className", zxv_string("MuiLineChart-line"));
     u_push(nodes,
@@ -721,11 +882,11 @@ static zx_value plot_frame(zx_value props, int points,
 }
 
 static zx_value line_layer(XFrame *frame, XStacks *stacks) {
-  return line_plot(frame, stacks);
+  return line_plot(frame, stacks, NULL);
 }
 
 static zx_value area_layer(XFrame *frame, XStacks *stacks) {
-  return area_plot(frame, stacks);
+  return area_plot(frame, stacks, NULL);
 }
 
 static zx_value mark_layer(XFrame *frame, XStacks *stacks) {
@@ -860,18 +1021,31 @@ static zx_value draw_lines(zx_value self, zx_value args) {
   }
   x_measure_lines(&stacks, &frame);
   x_scales(&frame);
-  int empty = 1;
+  int empty = 1, has_areas = 0;
   for (size_t i = 0; i < stacks.count; i++) {
     if (x_is_line(stacks.series[i].config)) {
+      has_areas |= fills_area(stacks.series[i].config);
       empty &= !stacks.series[i].count;
     }
   }
   zx_value nodes = zxv_list(x_grid(&frame));
   /* The original holds a clip over its plots, whose outside the points already
    * leave out. */
-  u_push(nodes,
-         u_node("g", "",
-                zxv_list(area_plot(&frame, &stacks), line_plot(&frame, &stacks))));
+  XPlots plots = {zxv_undefined(), NULL};
+  if (u_is_function(chart_get(props, "onAreaClick")) ||
+      u_is_function(chart_get(props, "onLineClick"))) {
+    plots.hits = zxv_array();
+  } else if (has_areas) {
+    /* The line follows the area's upper edge. Reuse its SVG within this draw. */
+    plots.outlines = chart_allocate(stacks.count, sizeof *plots.outlines);
+    for (size_t i = 0; i < stacks.count; i++) {
+      plots.outlines[i] = zxv_undefined();
+    }
+  }
+  zx_value areas = area_plot(&frame, &stacks, &plots);
+  zx_value lines = line_plot(&frame, &stacks, &plots);
+  free(plots.outlines);
+  u_push(nodes, u_node("g", "", zxv_list(areas, lines)));
   zx_value overlay = x_overlay(&frame, empty), axes = x_axes(&frame);
   if (!u_is_undefined(overlay)) {
     u_push(nodes, overlay);

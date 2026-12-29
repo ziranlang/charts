@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Handle line and area clicks, select radar metrics inside overlapping polygons and reuse filled line outlines.
 - Customize axis classes, lines, ticks and labels, offset composed axes and draw dense tick labels faster.
 - Skip bars outside the plot and compute rounded stack bounds once per category.
 - Map chart colors and bubble sizes by category, threshold or continuous value, with gradient lines and areas.

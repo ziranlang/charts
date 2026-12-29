@@ -226,6 +226,31 @@ static zx_value describe_radars(zx_value props) {
   return chart_finish(&text);
 }
 
+/* Round to the nearest spoke clockwise from the starting angle. The sector
+ * immediately before that angle wraps back to the first metric. */
+static zx_value click_radar_area(zx_value self, zx_value args) {
+  zx_value event = u_at(args, 0), box = chart_bounds(u_at(self, 2));
+  const double dx = u_num(event, "clientX") - u_num(box, "x") - u_at_number(self, 3);
+  const double dy = u_num(event, "clientY") - u_num(box, "y") - u_at_number(self, 4);
+  zx_value polygons = u_at(self, 1), id = zxv_undefined();
+  for (size_t i = u_length(polygons); i > 0; i--) {
+    zx_value polygon = u_at(polygons, i - 1);
+    if (x_path_hit(u_at(polygon, 1), dx, dy, 1, 0.5)) {
+      id = u_at(polygon, 0);
+      break;
+    }
+  }
+  if (u_is_undefined(id)) {
+    return zxv_undefined();
+  }
+  const double turns = (atan2(dx, -dy) - u_at_number(self, 5)) / RADAR_CIRCLE;
+  const size_t count = (size_t)u_at_number(self, 6);
+  const size_t row = (size_t)floor((turns - floor(turns)) * count + 0.5) % count;
+  zx_value item = zxv_record("type", zxv_string("radar"), "seriesId", id, "dataIndex",
+                             zxv_number(row));
+  return zxv_call2(u_at(self, 0), event, item);
+}
+
 /* The grid, the names of the metrics and the areas of every series. */
 static zx_value draw_radars(zx_value self, zx_value args) {
   (void)args;
@@ -317,6 +342,14 @@ static zx_value draw_radars(zx_value self, zx_value args) {
   }
   /* The area of every series, and its marks on top of it. */
   zx_value all = chart_get(props, "series"), areas = zxv_array(), marks = zxv_array();
+  zx_value area_click = chart_get(props, "onAreaClick"), polygons = zxv_undefined(),
+           handler = zxv_undefined();
+  if (count && u_is_function(area_click)) {
+    polygons = zxv_array();
+    zx_value state = zxv_list(area_click, polygons, u_at(self, 1), zxv_number(cx),
+                              zxv_number(cy), zxv_number(start), zxv_number(count));
+    handler = zxv_bind(click_radar_area, state);
+  }
   for (size_t i = 0; i < chart_count(all); i++) {
     zx_value series = u_at(all, i), data = chart_get(series, "data");
     zx_value class_name, color = x_color(props, series, i, &class_name);
@@ -327,7 +360,8 @@ static zx_value draw_radars(zx_value self, zx_value args) {
     int any = 0;
     zx_value click = chart_get(props, "onMarkClick"),
              series_id = x_series_id(series, i);
-    zx_value dots = zxv_array();
+    zx_value dots = zxv_array(),
+             polygon = u_is_undefined(handler) ? zxv_undefined() : zxv_array();
     for (size_t j = 0; j < count && j < chart_count(data); j++) {
       const double value = point_value(u_at(data, j));
       if (value != value) {
@@ -338,15 +372,19 @@ static zx_value draw_radars(zx_value self, zx_value args) {
       if (any) {
         chart_append(&path, "L");
       }
-      chart_append_point(&path, cx + r * sin(angle), " ", cy - r * cos(angle));
+      const double dx = r * sin(angle), dy = -r * cos(angle);
+      chart_append_point(&path, cx + dx, " ", cy + dy);
+      if (!u_is_undefined(handler)) {
+        u_push(polygon, zxv_number(dx));
+        u_push(polygon, zxv_number(dy));
+      }
       any = 1;
       if (zxv_truth(chart_get(series, "hideMark"))) {
         continue;
       }
       zx_value ink = x_item_color(getter, color, zxv_number(value), j);
-      zx_value dot = zxv_record("cx", zxv_number(cx + r * sin(angle)), "cy",
-                                zxv_number(cy - r * cos(angle)), "r", zxv_number(3),
-                                "fill", ink, "stroke", ink);
+      zx_value dot = zxv_record("cx", zxv_number(cx + dx), "cy", zxv_number(cy + dy),
+                                "r", zxv_number(3), "fill", ink, "stroke", ink);
       u_set(dot, "className", zxv_string("MuiRadarChart-seriesMark"));
       u_set(dot, "cursor", zxv_string("unset"));
       if (u_is_function(click)) {
@@ -362,7 +400,13 @@ static zx_value draw_radars(zx_value self, zx_value args) {
     u_set(drawn, "stroke-opacity", zxv_number(1));
     u_set(drawn, "fill-opacity", zxv_number(0.2));
     u_set(drawn, "stroke-width", zxv_number(1));
-    u_set(drawn, "cursor", zxv_string("unset"));
+    if (!u_is_undefined(handler)) {
+      u_push(polygons, zxv_list(series_id, polygon));
+      u_set(drawn, "onClick", handler);
+      u_set(drawn, "cursor", zxv_string("pointer"));
+    } else {
+      u_set(drawn, "cursor", zxv_string("unset"));
+    }
     u_set(drawn, "data-series", series_id);
     u_push(areas, u_element(zxv_string("path"), drawn, zxv_array()));
     zx_value group = u_node("g", "", dots);
