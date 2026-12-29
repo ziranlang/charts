@@ -42,7 +42,7 @@
     }
   },
   "dependencies": {
-    "ziran/react": "aaa924fec35c2ac1680948d0f629034a1cbabd1e",
+    "ziran/react": "a924d00a9a0215afd4f886db08893e3abf3f9b54",
     "ziran/time": "57ba36ac7bebe68ef497690bfbae6999339b3954",
     "ziran/ui": "469e29fdf682d4d608e0671baa28563a0f28039d"
   },
