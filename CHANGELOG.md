@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Round pie and ring corners, preserve padding across rings and select slices in either direction.
 - Toggle bar and line series, keep strict steps within their data points and build unequal series faster.
 - Toggle scatter, radar and pie legend entries and skip hidden points on visible-only scatter axes.
 - Sort pie slices, hide individual rows and draw formatted pie labels faster.

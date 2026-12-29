@@ -3,6 +3,7 @@
 
 #include <math.h>
 #include <stdlib.h>
+#include <stdio.h>
 
 /* PieChart of MUI X Charts: pies, rings and their arcs. */
 
@@ -115,9 +116,10 @@ static PieArc *pie_angles(zx_value data, zx_value id, zx_value hidden, zx_value 
     free(scratch);
     free(keys);
   }
-  const double span = fmin(2 * M_PI, end - start);
-  *pad = visible ? fmin(*pad, span / visible) : 0;
-  const double share = total ? (span - visible * *pad) / total : 0;
+  const double span = fmax(-2 * M_PI, fmin(2 * M_PI, end - start));
+  *pad = visible ? fmin(*pad, fabs(span) / visible) : 0;
+  const double spacing = span < 0 ? -*pad : *pad;
+  const double share = total ? (span - visible * spacing) / total : 0;
   double at = start;
   size_t rank = 0;
   for (size_t k = 0; k < (sorted ? visible : n); k++) {
@@ -127,7 +129,7 @@ static PieArc *pie_angles(zx_value data, zx_value id, zx_value hidden, zx_value 
     }
     arc->rank = rank++;
     arc->start = at;
-    at = at + fmax(0, arc->value) * share + *pad;
+    at = at + fmax(0, arc->value) * share + spacing;
     arc->end = at;
   }
   free(order);
@@ -139,103 +141,201 @@ static zx_value pie_number(double value) {
                                : zxv_to_string(zxv_number(value));
 }
 
-/* A color of one slice: its own, the series', the chart's list, or the usual
- * ones of the original by the place of the slice. */
-static zx_value slice_color(zx_value props, zx_value series, zx_value item,
-                            size_t index) {
-  zx_value class_name, own = chart_get(item, "color");
-  if (!x_missing(own)) {
-    return own;
-  }
-  zx_value series_color = chart_get(series, "color");
-  if (!x_missing(series_color)) {
-    return series_color;
-  }
-  return x_color(props, series, index, &class_name);
+/* MUI assigns pie colors to rows before processing the series. */
+static zx_value slice_color(zx_value props, zx_value item, size_t index) {
+  zx_value ignored, own = chart_get(item, "color");
+  return x_missing(own) ? x_color(props, zxv_undefined(), index, &ignored) : own;
 }
 
-/* The rounding of the paths of d3, which count to three decimals and write
- * the numbers the original writes. */
-static double rounded(double value) {
-  return value < 0 ? -floor(-value * 1000 + 0.5) / 1000
-                   : floor(value * 1000 + 0.5) / 1000;
+/* A slice has at most two line endpoints and six circular arcs. Write its
+ * 28 numbers (at most 24 bytes each) and flags directly into one SVG string. */
+typedef struct PiePath {
+  size_t length;
+  char data[800];
+} PiePath;
+
+static void path_text(PiePath *path, const char *text) {
+  while (*text) {
+    path->data[path->length++] = *text++;
+  }
+}
+
+static void path_number(PiePath *path, double value) {
+  if (!(fabs(value) < 2000000)) {
+    path->length += snprintf(path->data + path->length, 32, "%.15g", value);
+    return;
+  }
+  int n = (int)floor(fabs(value) * 1000 + 0.5);
+  if (value < 0 && n) {
+    path->data[path->length++] = '-';
+  }
+  int whole = n / 1000, frac = n % 1000;
+  char digits[8];
+  int count = 0;
+  do {
+    digits[count++] = (char)('0' + whole % 10);
+    whole /= 10;
+  } while (whole);
+  while (count) {
+    path->data[path->length++] = digits[--count];
+  }
+  if (frac) {
+    path->data[path->length++] = '.';
+    for (int div = 100; frac; div /= 10) {
+      path->data[path->length++] = (char)('0' + frac / div);
+      frac %= div;
+    }
+  }
 }
 
 /* One point of an arc, which d3 counts from the top, clockwise. */
-static void write_point(ChartText *path, double radius, double angle) {
-  chart_append_number(path, rounded(radius * sin(angle)));
-  chart_append(path, ",");
-  chart_append_number(path, rounded(-radius * cos(angle)));
+static void write_point(PiePath *path, double radius, double angle) {
+  path_number(path, radius * sin(angle));
+  path_text(path, ",");
+  path_number(path, -radius * cos(angle));
 }
 
 /* The flags of an arc: its two radii, its turn of a whole circle, and the
  * side it draws on. */
-static void write_arc_head(ChartText *path, double radius, int wide, int sweep) {
-  chart_append_number(path, rounded(radius));
-  chart_append(path, ",");
-  chart_append_number(path, rounded(radius));
-  chart_append(path, ",0,");
-  chart_append_number(path, wide);
-  chart_append(path, ",");
-  chart_append_number(path, sweep);
-  chart_append(path, ",");
+static void write_arc_head(PiePath *path, double radius, int wide, int sweep) {
+  path_number(path, radius);
+  path_text(path, ",");
+  path_number(path, radius);
+  path_text(path, ",0,");
+  path_text(path, wide ? "1" : "0");
+  path_text(path, ",");
+  path_text(path, sweep ? "1" : "0");
+  path_text(path, ",");
 }
 
-/* One arc of a pie or a ring, which d3 draws between its ends. */
-static void write_arc(ChartText *path, double start, double end, double inner,
-                      double outer) {
-  const double whole = 2 * M_PI, span = end - start;
-  if (outer < 0 || inner < 0 || span < 0) {
+static double fit_corner(double radius, double gap, double corner, double span,
+                         int outer) {
+  const double sign = outer ? 1 : -1;
+  double c = corner;
+  if (span < M_PI) {
+    /* Adjacent corners meet on the bisector of a narrow slice. */
+    const double half = sin(span / 2);
+    c = fmin(c, (radius * half - gap) / (1 + sign * half));
+  }
+  return c;
+}
+
+/* Traverse the outer rim from start to end, then the inner rim in reverse.
+ * In coordinates along a cut and perpendicular to it, each fillet center
+ * is gap + corner from the cut and radius +/- corner from the pie center. */
+static void write_rim(PiePath *path, double start, double end, double radius,
+                      double gap, double corner, int outer, int clockwise) {
+  const double span = fabs(end - start), dir = clockwise ? 1 : -1;
+  const double inset = radius > gap ? asin(gap / radius) : M_PI / 2;
+  path_text(path, outer ? "M" : "L");
+  if (radius <= 1e-12 || span <= 2 * inset + 1e-12) {
+    write_point(path, radius, (start + end) / 2);
     return;
   }
-  if (span >= whole - 1e-12) {
+  const double sign = outer ? 1 : -1;
+  const double c = fit_corner(radius, gap, corner, span, outer);
+  if (c <= 1e-12) {
+    write_point(path, radius, start + dir * inset);
+    path_text(path, "A");
+    write_arc_head(path, radius, span - 2 * inset >= M_PI, clockwise);
+    write_point(path, radius, end - dir * inset);
+    return;
+  }
+  const double center = radius - sign * c, offset = gap + c;
+  const double along = sqrt(fmax(0, center * center - offset * offset));
+  const double turn = atan2(offset, along);
+  const double edge = sqrt(along * along + gap * gap), angle = atan2(gap, along);
+  const int sweep = outer ? clockwise : !clockwise;
+  write_point(path, edge, start + dir * angle);
+  path_text(path, "A");
+  write_arc_head(path, c, c < corner && outer, sweep);
+  if (c >= corner) {
+    write_point(path, radius, start + dir * turn);
+    path_text(path, "A");
+    write_arc_head(path, radius, span - 2 * turn >= M_PI, clockwise);
+    write_point(path, radius, end - dir * turn);
+    path_text(path, "A");
+    write_arc_head(path, c, 0, sweep);
+  }
+  write_point(path, edge, end - dir * angle);
+}
+
+static double cut_angle(double inner, double outer, double span, double gap) {
+  if (gap > 0 && span < M_PI && inner * sin(span / 2) <= gap &&
+      outer * sin(span / 2) > gap) {
+    /* A collapsed inner rim joins both sides at its midpoint. Recompute
+     * their direction and perpendicular distance before fitting fillets. */
+    const double half = span / 2;
+    return atan2(gap - inner * sin(half),
+                 sqrt(outer * outer - gap * gap) - inner * cos(half));
+  }
+  return 0;
+}
+
+/* For sweeps below half a turn d3 intersects the two cuts to bound
+ * the corner radius. Nearly parallel lines have no stable intersection. */
+static double slice_corner(double inner, double outer, double span, double gap,
+                           double corner) {
+  if (corner > 0 && span < M_PI && inner >= gap && outer > gap) {
+    const double length =
+        sqrt(outer * outer - gap * gap) - sqrt(inner * inner - gap * gap);
+    if (length * length * sin(span) < 1e-6) {
+      return 0;
+    }
+  }
+  return fmin(corner, (outer - inner) / 2);
+}
+
+static void write_arc(PiePath *path, double start, double end, double inner,
+                      double outer, double pad, double corner) {
+  const double whole = 2 * M_PI, span = fabs(end - start);
+  const int clockwise = end >= start;
+  if (inner > outer) {
+    double swap = inner;
+    inner = outer;
+    outer = swap;
+  }
+  if (outer <= 1e-12) {
+    path_text(path, "M0,0Z");
+    return;
+  }
+  if (span >= whole - 1e-12 || (span > 0 && (whole - span + pad) * outer < 0.002)) {
     /* A whole circle, which the original draws in two halves, and a ring
      * holds one of the other way around. */
-    chart_append(path, "M");
+    path_text(path, "M");
     write_point(path, outer, start);
-    chart_append(path, "A");
-    write_arc_head(path, outer, 1, 1);
+    path_text(path, "A");
+    write_arc_head(path, outer, 1, clockwise);
     write_point(path, outer, start + M_PI);
-    chart_append(path, "A");
-    write_arc_head(path, outer, 1, 1);
+    path_text(path, "A");
+    write_arc_head(path, outer, 1, clockwise);
     write_point(path, outer, start);
     if (inner > 0) {
-      chart_append(path, "M");
+      path_text(path, "M");
       write_point(path, inner, start);
-      chart_append(path, "A");
-      write_arc_head(path, inner, 1, 0);
+      path_text(path, "A");
+      write_arc_head(path, inner, 1, !clockwise);
       write_point(path, inner, start + M_PI);
-      chart_append(path, "A");
-      write_arc_head(path, inner, 1, 0);
+      path_text(path, "A");
+      write_arc_head(path, inner, 1, !clockwise);
       write_point(path, inner, start);
     }
-    chart_append(path, "Z");
+    path_text(path, "Z");
     return;
   }
-  if (span <= 1e-12) {
-    chart_append(path, "M");
-    write_point(path, outer, start);
-    chart_append(path, "L");
-    write_point(path, inner, start);
-    chart_append(path, "Z");
-    return;
-  }
-  const int wide = span >= M_PI;
-  chart_append(path, "M");
-  write_point(path, outer, start);
-  chart_append(path, "A");
-  write_arc_head(path, outer, wide, 1);
-  write_point(path, outer, end);
-  if (inner > 0) {
-    chart_append(path, "L");
-    write_point(path, inner, end);
-    chart_append(path, "A");
-    write_arc_head(path, inner, wide, 0);
-    write_point(path, inner, start);
+  const double gap = sqrt(inner * inner + outer * outer) * sin(pad / 2);
+  corner = slice_corner(inner, outer, span, gap, corner);
+  const double turn = cut_angle(inner, outer, span, gap);
+  if (turn > 0) {
+    const double half = span / 2;
+    const double shift = clockwise ? turn : -turn;
+    write_rim(path, start + shift, end - shift, outer, inner * sin(half - turn), corner,
+              1, clockwise);
   } else {
-    chart_append(path, "L0,0");
+    write_rim(path, start, end, outer, gap, corner, 1, clockwise);
   }
-  chart_append(path, "Z");
+  write_rim(path, end, start, inner, gap, corner, 0, !clockwise);
+  path_text(path, "Z");
 }
 
 /* The label of one slice, which the original leaves out unless it names one. */
@@ -297,12 +397,11 @@ static zx_value pie_legend(zx_value props) {
       if (u_is_undefined(type)) {
         type = zxv_string("circle");
       }
-      u_push(items,
-             x_legend_entry(props, series_id, zxv_number(j), u_length(items), label,
-                            x_or(type, x_or(chart_get(series, "labelMarkType"),
-                                            zxv_string("circle"))),
-                            slice_color(props, series, item, j), zxv_string(""),
-                            rows && rows[j]));
+      u_push(items, x_legend_entry(
+                        props, series_id, zxv_number(j), u_length(items), label,
+                        x_or(type, x_or(chart_get(series, "labelMarkType"),
+                                        zxv_string("circle"))),
+                        slice_color(props, item, j), zxv_string(""), rows && rows[j]));
     }
     free(rows);
   }
@@ -351,6 +450,59 @@ static zx_value slice_detail(zx_value series, zx_value id, zx_value item, size_t
   return detail;
 }
 
+/* Test the nearer cut in its local coordinates. Beyond the point of
+ * tangency on either end, the circular corner replaces the straight cut. */
+static int in_slice(zx_value slice, double distance, double angle) {
+  const double inner = u_num(slice, "innerRadius"), outer = u_num(slice, "outerRadius");
+  if (distance < inner || distance > outer) {
+    return 0;
+  }
+  const double start = u_num(slice, "startAngle"), end = u_num(slice, "endAngle");
+  const double span = fabs(end - start), pad = u_num(slice, "paddingAngle");
+  if (span <= 1e-12) {
+    return 0;
+  }
+  if (span >= 2 * M_PI - 1e-12 || (2 * M_PI - span + pad) * outer < 0.002) {
+    return 1;
+  }
+  double delta = end >= start ? angle - start : start - angle;
+  delta -= floor(delta / (2 * M_PI)) * (2 * M_PI);
+  if (delta > span) {
+    return 0;
+  }
+  const double gap = sqrt(inner * inner + outer * outer) * sin(pad / 2);
+  const double turn = cut_angle(inner, outer, span, gap);
+  const double side = turn > 0 ? inner * sin(span / 2 - turn) : gap;
+  const double near = fmin(delta, span - delta) - turn;
+  const double across = distance * sin(near), along = distance * cos(near);
+  if (across < side) {
+    return 0;
+  }
+  const double corner =
+      slice_corner(inner, outer, span, gap, u_num(slice, "cornerRadius"));
+  if (corner <= 0 || across >= side + corner) {
+    return 1;
+  }
+  for (int outside = 0; outside <= 1; outside++) {
+    if (!outside && (turn > 0 || inner == 0)) {
+      continue;
+    }
+    const double radius = outside ? outer : inner;
+    const double c = fit_corner(radius, side, corner, span - 2 * turn, outside);
+    if (c <= 0 || across >= side + c) {
+      continue;
+    }
+    const double center = outside ? radius - c : radius + c;
+    const double offset = side + c;
+    const double dx = along - sqrt(fmax(0, center * center - offset * offset)),
+                 dy = across - offset;
+    if ((outside ? dx > 0 : dx < 0) && dx * dx + dy * dy > c * c) {
+      return 0;
+    }
+  }
+  return 1;
+}
+
 /* SVG path bounds overlap across rings. Test the painted sectors from front
  * to back so a hole or a gap never takes a click from a slice below it. */
 static zx_value click_slice(zx_value self, zx_value args) {
@@ -366,16 +518,7 @@ static zx_value click_slice(zx_value self, zx_value args) {
     zx_value slices = u_get(ring, "slices");
     for (size_t j = u_length(slices); j > 0; j--) {
       zx_value slice = u_at(slices, j - 1);
-      if (distance < u_num(slice, "innerRadius") ||
-          distance > u_num(slice, "outerRadius")) {
-        continue;
-      }
-      const double pad = u_num(slice, "padAngle") / 2;
-      const double start = u_num(slice, "startAngle") + pad;
-      const double span = u_num(slice, "endAngle") - pad - start;
-      double delta = angle - start;
-      delta -= floor(delta / (2 * M_PI)) * (2 * M_PI);
-      if (span > 0 && delta <= span) {
+      if (in_slice(slice, distance, angle)) {
         zx_value item = zxv_record("type", zxv_string("pie"), "seriesId",
                                    u_get(ring, "id"), "dataIndex", zxv_number(j - 1));
         return zxv_call3(u_at(self, 0), event, item, slice);
@@ -429,7 +572,9 @@ static zx_value draw_pies(zx_value self, zx_value args) {
             : part_of(chart_get(series, "arcLabelRadius"), available);
     const double start = x_number(series, "startAngle", 0) * turn;
     const double end = x_number(series, "endAngle", 360) * turn;
-    double padding = x_number(series, "paddingAngle", 0) * turn;
+    const double base_pad = fmax(0, x_number(series, "paddingAngle", 0) * turn);
+    const double base_corner = x_number(series, "cornerRadius", 0);
+    double padding = base_pad;
     zx_value series_id = x_series_id(series, i), slices = zxv_undefined();
     PieArc *angles =
         pie_angles(data, series_id, chart_get(props, "hiddenItems"),
@@ -455,19 +600,22 @@ static zx_value draw_pies(zx_value self, zx_value args) {
       }
       const double at = arc.start, to = arc.end, value = arc.value,
                    pad = arc.hidden ? 0 : padding;
-      ChartText path = {zxv_undefined(), 0};
+      PiePath path;
+      path.length = 0;
       const int state = x_emphasis(&highlight, i, j);
-      double inside = inner, outside = outer;
-      zx_value fill = slice_color(props, series, item, j);
+      double inside = inner, outside = outer, corner = base_corner, gap = base_pad;
+      zx_value fill = slice_color(props, item, j);
       if (state != X_NORMAL) {
         zx_value own = chart_get(series, state == X_FADE ? "faded" : "highlighted");
         double extra = x_number(own, "additionalRadius",
                                 state == X_FADE && x_missing(own) ? -5 : 0);
         inside = fmax(0, x_number(own, "innerRadius", inner));
         outside = fmax(0, x_number(own, "outerRadius", outer + extra));
+        corner = x_number(own, "cornerRadius", corner);
+        gap = fmax(0, x_number(own, "paddingAngle", base_pad / turn) * turn);
         fill = x_or(chart_get(own, "color"), fill);
       }
-      write_arc(&path, at + pad / 2, to - pad / 2, inside, outside);
+      write_arc(&path, at, to, inside, outside, gap, corner);
       zx_value drawn =
           zxv_record("cursor", zxv_string("unset"), "fill", fill, "filter",
                      zxv_string("none"), "stroke", zxv_string("#fff"), "stroke-width",
@@ -475,11 +623,14 @@ static zx_value draw_pies(zx_value self, zx_value args) {
       x_emphasis_attrs(drawn, state, 0.3, 120);
       u_set(drawn, "className", zxv_string("MuiPieChart-arc"));
       u_set(drawn, "data-index", zxv_number(j));
-      u_set(drawn, "d", chart_finish(&path));
+      path.data[path.length] = 0;
+      u_set(drawn, "d", zxv_string(path.data));
       if (processed) {
         item = slice_detail(series, series_id, item, j, fill, arc, pad);
       }
       if (u_is_function(click)) {
+        u_number(item, "cornerRadius", corner);
+        u_number(item, "paddingAngle", gap);
         u_number(item, "innerRadius", inside);
         u_number(item, "outerRadius", outside);
         u_set(item, "isHighlighted", zxv_boolean(state == X_HIGHLIGHT));

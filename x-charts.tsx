@@ -406,6 +406,8 @@ export interface PieItem {
 }
 
 interface PieArcOverride {
+  cornerRadius?: number;
+  paddingAngle?: number;
   color?: string;
   additionalRadius?: number;
   innerRadius?: number;
@@ -422,6 +424,8 @@ interface PieDatum extends PieItem {
 }
 
 export interface PieSeries {
+  cornerRadius?: number;
+  colorGetter?: ColorGetter<PieItem>;
   sortingValues?: "asc" | "desc" | "none" | ((a: number, b: number) => number);
   highlighted?: PieArcOverride;
   faded?: PieArcOverride;
@@ -466,6 +470,7 @@ interface PieVisibility {
 }
 
 export interface PieChartProps extends CommonChartProps {
+  dataset?: readonly Row[];
   hiddenItems?: readonly PieVisibility[];
   initialHiddenItems?: readonly PieVisibility[];
   onHiddenItemsChange?: (items: PieItemIdentifier[]) => void;
