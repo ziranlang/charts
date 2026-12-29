@@ -82,6 +82,7 @@ void x_item_click(zx_value props, zx_value callback, const char *type,
                   zx_value series_id, size_t index);
 zx_value x_series_id(zx_value series, size_t index);
 zx_value x_svg_layer(zx_value props, zx_value nodes);
+zx_value x_radar_axis(zx_value props, zx_value event, size_t row);
 zx_value x_hover(zx_value props, zx_value hooks);
 zx_value x_hover_change(zx_value props, zx_value item);
 zx_value x_visibility(zx_value props, zx_value hooks, const char *type);

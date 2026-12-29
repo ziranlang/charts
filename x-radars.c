@@ -206,29 +206,53 @@ static const char *label_baseline(double angle) {
                                         : "central";
 }
 
-/* Round to the nearest spoke clockwise from the starting angle. The sector
- * immediately before that angle wraps back to the first metric. */
-static zx_value click_radar_area(zx_value self, zx_value args) {
-  zx_value event = u_at(args, 0), box = chart_bounds(u_at(self, 2));
-  const double dx = u_num(event, "clientX") - u_num(box, "x") - u_at_number(self, 3);
-  const double dy = u_num(event, "clientY") - u_num(box, "y") - u_at_number(self, 4);
-  zx_value polygons = u_at(self, 1), id = zxv_undefined();
-  for (size_t i = u_length(polygons); i > 0; i--) {
-    zx_value polygon = u_at(polygons, i - 1);
-    if (x_path_hit(u_at(polygon, 1), dx, dy, 1, 0.5)) {
-      id = u_at(polygon, 0);
-      break;
-    }
-  }
-  if (u_is_undefined(id)) {
-    return zxv_undefined();
-  }
+/* Spokes wrap around the starting angle. Area clicks additionally need
+ * the topmost polygon, while axis clicks also work outside the polygons. */
+static size_t radar_row(zx_value self, double dx, double dy) {
   const double turns = (atan2(dx, -dy) - u_at_number(self, 5)) / RADAR_CIRCLE;
   const size_t count = (size_t)u_at_number(self, 6);
-  const size_t row = (size_t)floor((turns - floor(turns)) * count + 0.5) % count;
-  zx_value item = zxv_record("type", zxv_string("radar"), "seriesId", id, "dataIndex",
-                             zxv_number(row));
-  return zxv_call2(u_at(self, 0), event, item);
+  return (size_t)floor((turns - floor(turns)) * count + 0.5) % count;
+}
+
+static zx_value radar_point(zx_value self, zx_value args, int axis, int hover) {
+  zx_value event = u_at(args, 0), box = chart_bounds(u_at(self, 2)),
+           props = u_at(self, 0);
+  double dx = u_num(event, "clientX") - x_number(box, "x", 0) - u_at_number(self, 3);
+  double dy = u_num(event, "clientY") - x_number(box, "y", 0) - u_at_number(self, 4);
+  if (axis) {
+    return x_radar_axis(props, event, radar_row(self, dx, dy));
+  }
+  zx_value polygons = u_at(self, 1);
+  for (size_t i = u_length(polygons); i; i--) {
+    zx_value polygon = u_at(polygons, i - 1);
+    if (x_path_hit(u_at(polygon, 1), dx, dy, 1, 0.5)) {
+      zx_value item =
+          zxv_record("type", zxv_string("radar"), "seriesId", u_at(polygon, 0));
+      if (hover) {
+        return x_hover_change(props, item);
+      }
+      u_number(item, "dataIndex", radar_row(self, dx, dy));
+      return zxv_call2(chart_get(props, "onAreaClick"), event, item);
+    }
+  }
+  return hover ? x_hover_change(props, zxv_null()) : zxv_undefined();
+}
+
+static zx_value click_radar_area(zx_value self, zx_value args) {
+  return radar_point(self, args, 0, 0);
+}
+
+static zx_value click_radar_axis(zx_value self, zx_value args) {
+  return radar_point(self, args, 1, 0);
+}
+
+static zx_value radar_move(zx_value self, zx_value args) {
+  return radar_point(self, args, 0, 1);
+}
+
+static zx_value radar_leave(zx_value props, zx_value args) {
+  (void)args;
+  return x_hover_change(props, zxv_null());
 }
 
 /* The grid, the names of the metrics and the areas of every series. */
@@ -323,13 +347,17 @@ static zx_value draw_radars(zx_value self, zx_value args) {
   /* The area of every series, and its marks on top of it. */
   zx_value all = chart_get(props, "series"), areas = zxv_array(), marks = zxv_array();
   XHighlight highlight = x_highlight(props, "radar");
-  zx_value area_click = chart_get(props, "onAreaClick"), polygons = zxv_undefined(),
-           handler = zxv_undefined();
-  if (count && u_is_function(area_click)) {
-    polygons = zxv_array();
-    zx_value state = zxv_list(area_click, polygons, u_at(self, 1), zxv_number(cx),
-                              zxv_number(cy), zxv_number(start), zxv_number(count));
-    handler = zxv_bind(click_radar_area, state);
+  int area_click = count && u_is_function(chart_get(props, "onAreaClick"));
+  int axis_click = count && u_is_function(chart_get(props, "onAxisClick"));
+  int hover = count && u_is_function(chart_get(props, "__setItemHover"));
+  zx_value polygons = (area_click || hover) ? zxv_array() : zxv_undefined();
+  zx_value interaction = zxv_undefined(), handler = zxv_undefined();
+  if (area_click || hover || axis_click) {
+    interaction = zxv_list(props, polygons, u_at(self, 1), zxv_number(cx),
+                           zxv_number(cy), zxv_number(start), zxv_number(count));
+    if (area_click) {
+      handler = zxv_bind(click_radar_area, interaction);
+    }
   }
   for (size_t i = 0; i < chart_count(all); i++) {
     zx_value series = u_at(all, i), data = chart_get(series, "data");
@@ -346,7 +374,7 @@ static zx_value draw_radars(zx_value self, zx_value args) {
     zx_value click = chart_get(props, "onMarkClick"),
              series_id = x_series_id(series, i);
     zx_value dots = zxv_array(),
-             polygon = u_is_undefined(handler) ? zxv_undefined() : zxv_array();
+             polygon = u_is_undefined(polygons) ? zxv_undefined() : zxv_array();
     for (size_t j = 0; j < count && j < chart_count(data); j++) {
       const double value = point_value(u_at(data, j));
       if (value != value) {
@@ -359,7 +387,7 @@ static zx_value draw_radars(zx_value self, zx_value args) {
       }
       const double dx = r * sin(angle), dy = -r * cos(angle);
       chart_append_point(&path, cx + dx, " ", cy + dy);
-      if (!u_is_undefined(handler)) {
+      if (!u_is_undefined(polygons)) {
         u_push(polygon, zxv_number(dx));
         u_push(polygon, zxv_number(dy));
       }
@@ -390,8 +418,10 @@ static zx_value draw_radars(zx_value self, zx_value args) {
              : state == X_FADE    ? 0.1
                                   : 0.2);
     u_number(drawn, "stroke-width", !filled && state == X_HIGHLIGHT ? 2 : 1);
-    if (!u_is_undefined(handler)) {
+    if (!u_is_undefined(polygons)) {
       u_push(polygons, zxv_list(series_id, polygon));
+    }
+    if (area_click) {
       u_set(drawn, "onClick", handler);
       u_set(drawn, "cursor", zxv_string("pointer"));
     } else {
@@ -412,6 +442,15 @@ static zx_value draw_radars(zx_value self, zx_value args) {
   free(scales);
   x_polar_overlay(props, nodes, cx, cy);
   zx_value svg = x_svg_layer(props, nodes);
+  if (axis_click) {
+    u_attr(svg, "onClick", zxv_bind(click_radar_axis, interaction));
+  }
+  if (hover) {
+    zx_value move = zxv_bind(radar_move, interaction);
+    u_attr(svg, "onPointerMove", move);
+    u_attr(svg, "onPointerDown", move);
+    u_attr(svg, "onPointerLeave", zxv_bind(radar_leave, props));
+  }
   ChartText box = {zxv_undefined(), 0};
   chart_append(&box, "0 0 ");
   chart_append_point(&box, width, " ", height);
@@ -424,6 +463,7 @@ static zx_value draw_radars(zx_value self, zx_value args) {
 
 static zx_value radar_chart(zx_value hooks, zx_value args) {
   zx_value props = x_visibility(u_at(args, 0), hooks, "radar");
+  props = x_hover(props, hooks);
   return x_chart(props, hooks, zxv_string("radar"), draw_radars,
                  "MuiChartsWrapper-root MuiRadarChart-wrapper");
 }

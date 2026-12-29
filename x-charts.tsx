@@ -427,12 +427,25 @@ export interface LineSeries {
   connectNulls?: boolean;
   disableHighlight?: boolean;
   showMark?:
-    "start" | "end" | boolean | ((item: LineItemIdentifier, index: number) => boolean);
+    | "start"
+    | "end"
+    | boolean
+    | ((item: {
+        x: number;
+        y: number;
+        index: number;
+        position: unknown;
+        value: number;
+      }) => boolean);
   shape?: "circle" | "cross" | "diamond" | "square" | "star" | "triangle" | "wye";
 }
 
+type SeriesHover<T> = { type: T; seriesId: SeriesId; dataIndex?: number } | null;
+
 export interface LineChartProps
   extends CommonChartProps, AxisHighlights, SeriesVisibility<"line"> {
+  onHighlightChange?: (item: SeriesHover<"line">) => void;
+  onTooltipItemChange?: (item: SeriesHover<"line">) => void;
   disableLineItemHighlight?: boolean;
   axesGap?: number;
   series: readonly LineSeries[];
@@ -710,6 +723,8 @@ export interface RadarItemIdentifier {
 }
 
 export interface RadarChartProps extends CommonChartProps, SeriesVisibility<"radar"> {
+  onAxisClick?: AxisHighlights["onAxisClick"];
+  onHighlightChange?: (item: SeriesHover<"radar">) => void;
   highlight?: "axis" | "series" | "none";
   onAreaClick?: (event: ClickEvent, item: RadarItemIdentifier) => void;
   onMarkClick?: (event: ClickEvent, item: RadarItemIdentifier) => void;

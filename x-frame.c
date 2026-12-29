@@ -23,7 +23,8 @@ double x_number(zx_value props, const char *name, double otherwise) {
 
 zx_value x_hover(zx_value props, zx_value hooks) {
   zx_value state = zxv_call1(u_get(hooks, "state"), zxv_null());
-  int interactive = u_is_function(chart_get(props, "onHighlightChange")) ||
+  int interactive = u_is(chart_get(props, "highlight"), "series") ||
+                    u_is_function(chart_get(props, "onHighlightChange")) ||
                     u_is_function(chart_get(props, "onTooltipItemChange"));
   zx_value all = chart_get(props, "series");
   if (u_is_undefined(chart_get(props, "highlightedItem"))) {
@@ -67,6 +68,24 @@ zx_value x_hover_change(zx_value props, zx_value item) {
     zxv_call1(highlight, item);
   }
   return zxv_undefined();
+}
+
+zx_value x_radar_axis(zx_value props, zx_value event, size_t row) {
+  zx_value metrics = chart_get(chart_get(props, "radar"), "metrics"),
+           metric = chart_at(metrics, row);
+  zx_value name = zxv_is_string(metric) ? metric : chart_get(metric, "name");
+  zx_value series = chart_get(props, "series"), values = zxv_object();
+  if (x_missing(name)) {
+    return zxv_undefined();
+  }
+  for (size_t i = 0; i < chart_count(series); i++) {
+    zx_value config = u_at(series, i);
+    zxv_set(values, zxv_to_string(x_series_id(config, i)),
+            chart_at(chart_get(config, "data"), row));
+  }
+  return zxv_call2(chart_get(props, "onAxisClick"), event,
+                   zxv_record("dataIndex", zxv_number(row), "axisValue", name,
+                              "seriesValues", values));
 }
 
 /* The selected series owns the scope, including how other series fade. Resolve

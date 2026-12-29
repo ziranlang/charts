@@ -162,7 +162,7 @@ static zx_value key_activate(zx_value self, zx_value event) {
     zx_value show = chart_get(series, "showMark");
     int mark = radar ? !zxv_truth(chart_get(series, "hideMark")) : zxv_truth(show);
     if (line && u_is_function(show)) {
-      mark = zxv_truth(zxv_call2(show, item, zxv_number(row)));
+      mark = zxv_truth(chart_get(u_at(self, 3), "mark"));
     }
     if (line && (u_is(show, "start") || u_is(show, "end"))) {
       mark = row == (u_is(show, "start") ? 0 : focus_length(props, series) - 1);
@@ -175,8 +175,12 @@ static zx_value key_activate(zx_value self, zx_value event) {
       click = chart_get(props, "onAreaClick");
     }
   }
+  int axis = radar && u_is_function(chart_get(props, "onAxisClick"));
+  if (axis) {
+    x_radar_axis(props, event, row);
+  }
   if (!u_is_function(click)) {
-    return zxv_boolean(0);
+    return zxv_boolean(axis);
   }
   if (u_is(kind, "pie")) {
     zx_value detail = chart_get(u_at(self, 3), "slice");

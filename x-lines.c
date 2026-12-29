@@ -548,11 +548,8 @@ static void path_of(XLinePath *path, XAxis *names, XRun *run, int kind, int brid
 
 /* Keep the axis data, including missing series rows, after the frame is closed.
  * The path picks the series. Its horizontal scale picks the source row. */
-static zx_value click_path(zx_value state, zx_value args) {
-  zx_value event = u_at(args, 0), box = chart_bounds(u_at(state, 1));
-  const double x = u_num(event, "clientX") - u_num(box, "x");
-  const double y = u_num(event, "clientY") - u_num(box, "y");
-  zx_value hits = u_at(state, 0), self = zxv_undefined();
+static zx_value path_at(zx_value hits, double x, double y) {
+  zx_value self = zxv_undefined();
   for (size_t i = u_length(hits); i && u_is_undefined(self); i--) {
     zx_value hit = u_at(hits, i - 1), runs = u_at(hit, 2);
     int area = zxv_truth(u_at(hit, 5));
@@ -563,6 +560,74 @@ static zx_value click_path(zx_value state, zx_value args) {
       }
     }
   }
+  return self;
+}
+
+/* Mark centers are stored in paint order, with their original rows. A mark
+ * takes precedence over its stroke, which in turn covers the filled area. */
+static zx_value mark_at(zx_value sets, double x, double y) {
+  for (size_t i = u_length(sets); i; i--) {
+    zx_value set = u_at(sets, i - 1), points = u_at(set, 1), outline = u_at(set, 2);
+    size_t end = u_length(points) / 3;
+    /* The largest fixed symbol with its stroke fits within nine pixels.
+     * Skip the suffix outside that window, retaining reverse paint order. */
+    int order = u_int(set, 3);
+    if (order) {
+      size_t lo = 0;
+      while (lo < end) {
+        size_t mid = lo + (end - lo) / 2;
+        if (order * (u_at_number(points, 3 * mid) - x) > 9) {
+          end = mid;
+        } else {
+          lo = mid + 1;
+        }
+      }
+    }
+    for (size_t j = end; j; j--) {
+      size_t offset = (j - 1) * 3;
+      double dx = x - u_at_number(points, offset);
+      if (order * dx > 9) {
+        break;
+      }
+      if (fabs(dx) > 9) {
+        continue;
+      }
+      double dy = y - u_at_number(points, offset + 1);
+      if (x_missing(outline) ? dx * dx + dy * dy <= 36
+                             : x_path_hit(outline, dx, dy, 1, 1)) {
+        return zxv_record("type", zxv_string("line"), "seriesId", u_at(set, 0),
+                          "dataIndex", u_at(points, offset + 2));
+      }
+    }
+  }
+  return zxv_undefined();
+}
+
+static zx_value line_hover(zx_value self, zx_value args) {
+  zx_value event = u_at(args, 0), box = chart_bounds(u_at(self, 1));
+  double x = u_num(event, "clientX") - x_number(box, "x", 0),
+         y = u_num(event, "clientY") - x_number(box, "y", 0);
+  zx_value item = mark_at(u_at(self, 2), x, y);
+  if (x_missing(item) && x >= u_at_number(self, 4) && x <= u_at_number(self, 5) &&
+      y >= u_at_number(self, 6) && y <= u_at_number(self, 7)) {
+    zx_value hit = path_at(u_at(self, 3), x, y);
+    item = x_missing(hit)
+               ? zxv_null()
+               : zxv_record("type", zxv_string("line"), "seriesId", u_at(hit, 1));
+  }
+  return x_hover_change(u_at(self, 0), x_or(item, zxv_null()));
+}
+
+static zx_value line_leave(zx_value props, zx_value args) {
+  (void)args;
+  return x_hover_change(props, zxv_null());
+}
+
+static zx_value click_path(zx_value state, zx_value args) {
+  zx_value event = u_at(args, 0), box = chart_bounds(u_at(state, 1));
+  const double x = u_num(event, "clientX") - u_num(box, "x");
+  const double y = u_num(event, "clientY") - u_num(box, "y");
+  zx_value self = path_at(u_at(state, 0), x, y);
   if (u_is_undefined(self) || !u_is_function(u_at(self, 0))) {
     return zxv_undefined();
   }
@@ -623,7 +688,9 @@ static void path_click(zx_value drawn, XFrame *frame, XAxis *names, zx_value id,
   }
   u_push(plots->hits, zxv_list(click, id, runs, names->data, axis, zxv_boolean(area)));
   u_set(drawn, "cursor", zxv_string(u_is_function(click) ? "pointer" : "unset"));
-  u_set(drawn, "onClick", zxv_bind(click_path, zxv_list(plots->hits, frame->id)));
+  if (u_is_function(click)) {
+    u_set(drawn, "onClick", zxv_bind(click_path, zxv_list(plots->hits, frame->id)));
+  }
 }
 
 /* The areas of a chart, each under its line and in a clip of its own. The
@@ -769,6 +836,43 @@ static zx_value line_plot(XFrame *frame, XStacks *stacks, XPlots *plots) {
   return u_node("g", "MuiLineChart-linePlot", nodes);
 }
 
+/* The fixed symbols below contain only absolute M/L coordinates except
+ * for the square. Decode one outline per interactive series. */
+static zx_value mark_outline(const char *shape) {
+  if (!*shape) {
+    return zxv_undefined();
+  }
+  zx_value points = zxv_array();
+  if (!strcmp(shape, "M-4,-4h8v8h-8Z")) {
+    vertex(points, -4, -4);
+    vertex(points, 4, -4);
+    vertex(points, 4, 4);
+    vertex(points, -4, 4);
+    return points;
+  }
+  while (*shape && *shape != 'Z') {
+    shape++;
+    int negative = *shape == '-';
+    if (negative) {
+      shape++;
+    }
+    double n = 0;
+    while (*shape >= '0' && *shape <= '9') {
+      n = n * 10 + (*shape++ - '0');
+    }
+    if (*shape == '.') {
+      shape++;
+      double place = 0.1;
+      while (*shape >= '0' && *shape <= '9') {
+        n += place * (*shape++ - '0');
+        place *= 0.1;
+      }
+    }
+    u_push(points, zxv_number(negative ? -n : n));
+  }
+  return points;
+}
+
 static const char *mark_shape(XSeries *series, size_t i) {
   /* The outline of each shape, in the order the original turns its names
    * around: a circle, a square, a diamond, a cross, a star, a triangle and a
@@ -863,7 +967,9 @@ static void line_highlights(XFrame *frame, XStacks *stacks, zx_value nodes) {
 }
 
 /* The marks of a chart, one at every value that asks for one. */
-static zx_value mark_plot(XFrame *frame, XStacks *stacks) {
+static zx_value mark_plot(XFrame *frame, XStacks *stacks, zx_value sets,
+                          zx_value focus) {
+  zx_value current = chart_get(focus, "current");
   zx_value plots = zxv_array();
   for (size_t i = 0; i < stacks->count; i++) {
     XSeries *series = &stacks->series[i];
@@ -883,20 +989,40 @@ static zx_value mark_plot(XFrame *frame, XStacks *stacks) {
     int state = x_emphasis(&frame->highlight, i, -1);
     zx_value click = chart_get(frame->props, "onMarkClick");
     zx_value marks = zxv_array();
+    int ascending = 1, descending = 1;
+    double previous = 0;
+    zx_value centers = zxv_undefined();
+    if (!x_missing(sets) && !series->hidden) {
+      centers = zxv_array();
+    }
     for (size_t j = 0; j < run.count; j++) {
       if (run.points[j].x < frame->left - 1 || run.points[j].x > frame->right ||
           run.points[j].y < frame->top - 1 || run.points[j].y > frame->bottom) {
         continue;
       }
-      /* A mark that the series leaves out stands only where its function says. */
-      if (u_is_function(shown) &&
-          !zxv_truth(zxv_call2(
-              shown,
-              zxv_record("seriesId", series->id, "dataIndex", zxv_number(run.rows[j])),
-              zxv_number(run.rows[j])))) {
-        continue;
-      }
       size_t row = run.rows[j];
+      if (u_is_function(shown)) {
+        zx_value point = zxv_record(
+            "x", zxv_number(run.points[j].x), "y", zxv_number(run.points[j].y), "index",
+            zxv_number(row), "position", chart_at(names->data, row), "value",
+            zxv_number(series->end[row]));
+        if (!zxv_truth(zxv_call1(shown, point))) {
+          continue;
+        }
+      }
+      if (!x_missing(current) && i == (size_t)u_int(current, 0) &&
+          row == (size_t)u_int(current, 1) && !series->hidden) {
+        u_set(focus, "mark", zxv_boolean(1));
+      }
+      if (!x_missing(centers)) {
+        if (u_length(centers)) {
+          ascending &= previous <= run.points[j].x;
+          descending &= previous >= run.points[j].x;
+        }
+        previous = run.points[j].x;
+        vertex(centers, run.points[j].x, run.points[j].y);
+        u_push(centers, zxv_number(row));
+      }
       zx_value stroke = x_axis_color(values, names, series->data, row, getter, color);
       zx_value mark;
       if (round) {
@@ -928,6 +1054,11 @@ static zx_value mark_plot(XFrame *frame, XStacks *stacks) {
       u_set(mark, "data-index", zxv_number(run.rows[j]));
       mark = u_element(zxv_string(round ? "circle" : "path"), mark, zxv_array());
       u_push(marks, mark);
+    }
+    if (!x_missing(centers) && u_length(centers)) {
+      int order = ascending ? 1 : descending ? -1 : 0;
+      u_push(sets,
+             zxv_list(series->id, centers, mark_outline(drawn), zxv_number(order)));
     }
     run_free(&run);
     u_push(plots,
@@ -970,7 +1101,7 @@ static zx_value area_layer(XFrame *frame, XStacks *stacks) {
 }
 
 static zx_value mark_layer(XFrame *frame, XStacks *stacks) {
-  return mark_plot(frame, stacks);
+  return mark_plot(frame, stacks, zxv_undefined(), zxv_undefined());
 }
 
 /* One component for every plot, so that a JSX child of the container holds a
@@ -1113,7 +1244,8 @@ static zx_value draw_lines(zx_value self, zx_value args) {
   /* The original holds a clip over its plots, whose outside the points already
    * leave out. */
   XPlots plots = {zxv_undefined(), NULL};
-  if (u_is_function(chart_get(props, "onAreaClick")) ||
+  int hover = u_is_function(chart_get(props, "__setItemHover"));
+  if (hover || u_is_function(chart_get(props, "onAreaClick")) ||
       u_is_function(chart_get(props, "onLineClick"))) {
     plots.hits = zxv_array();
   } else if (has_areas) {
@@ -1135,13 +1267,23 @@ static zx_value draw_lines(zx_value self, zx_value args) {
   for (size_t i = 0; i < u_length(axes); i++) {
     u_push(nodes, u_at(axes, i));
   }
-  u_push(nodes, mark_plot(&frame, &stacks));
+  zx_value sets = hover ? zxv_array() : zxv_undefined();
+  u_push(nodes, mark_plot(&frame, &stacks, sets, chart_at(self, 3)));
   line_highlights(&frame, &stacks, nodes);
   ChartText box = {zxv_undefined(), 0};
   chart_append(&box, "0 0 ");
   chart_append_point(&box, frame.width, " ", frame.height);
   x_gradients(&frame, nodes);
   zx_value svg = x_svg_layer(props, nodes);
+  if (hover) {
+    zx_value move =
+        zxv_bind(line_hover, zxv_list(props, frame.id, sets, plots.hits,
+                                      zxv_number(frame.left), zxv_number(frame.right),
+                                      zxv_number(frame.top), zxv_number(frame.bottom)));
+    u_attr(svg, "onPointerMove", move);
+    u_attr(svg, "onPointerDown", move);
+    u_attr(svg, "onPointerLeave", zxv_bind(line_leave, props));
+  }
   x_axis_events(&frame, svg, &stacks);
   u_attr(svg, "viewBox", chart_finish(&box));
   u_number(u_get(svg, "props"), "width", frame.width);
@@ -1155,6 +1297,7 @@ static zx_value draw_lines(zx_value self, zx_value args) {
 static zx_value line_chart(zx_value hooks, zx_value args) {
   zx_value props = x_visibility(u_at(args, 0), hooks, "line");
   props = x_axis_hover(props, hooks, 0);
+  props = x_hover(props, hooks);
   return x_chart_marks(props, hooks, zxv_string("line"), draw_lines,
                        "MuiChartsWrapper-root MuiLineChart-wrapper", 1);
 }

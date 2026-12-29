@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Highlight line and radar series on hover, report line tooltip changes and select radar axes by click or keyboard.
 - Style charts, axes and legends with sx and share a generated color palette across each draw.
 - Navigate charts by keyboard, hear formatted values and opt into Enter and Space activation.
 - Update bar, pie and scatter highlights and tooltips on hover. Pick pie slices faster and limit scatter hit areas.
