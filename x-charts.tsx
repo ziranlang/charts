@@ -347,13 +347,31 @@ export interface PieSeries {
     | "value"
     | "formattedValue"
     | ((item: PieItem) => string | null | undefined);
-  valueFormatter?: (item: PieItem) => string;
+  valueFormatter?: (item: PieItem, context: { dataIndex: number }) => string;
   color?: string;
   cx?: number | string;
   cy?: number | string;
 }
 
+export interface PieItemIdentifier {
+  type: "pie";
+  seriesId: SeriesId;
+  dataIndex: number;
+}
+
 export interface PieChartProps extends CommonChartProps {
+  onItemClick?: (
+    event: ClickEvent,
+    item: PieItemIdentifier,
+    slice: PieItem & {
+      dataIndex: number;
+      formattedValue: string;
+      startAngle: number;
+      endAngle: number;
+      padAngle: number;
+      index: number;
+    }
+  ) => void;
   series: readonly PieSeries[];
 }
 
@@ -401,7 +419,14 @@ export interface ScatterSeries {
   };
 }
 
+export interface ScatterItemIdentifier {
+  type: "scatter";
+  seriesId: SeriesId;
+  dataIndex: number;
+}
+
 export interface ScatterChartProps extends CommonChartProps {
+  onItemClick?: (event: ClickEvent, item: ScatterItemIdentifier) => void;
   zAxis?: readonly {
     id?: AxisId;
     data?: readonly (string | number)[];
@@ -463,7 +488,14 @@ export interface RadarSeries {
   fillArea?: boolean;
 }
 
+export interface RadarItemIdentifier {
+  type: "radar";
+  seriesId: SeriesId;
+  dataIndex: number;
+}
+
 export interface RadarChartProps extends CommonChartProps {
+  onMarkClick?: (event: ClickEvent, item: RadarItemIdentifier) => void;
   series: readonly RadarSeries[];
   radar: RadarConfig;
   /** How many rings the grid holds. */

@@ -208,6 +208,44 @@ static zx_value pie_legend(zx_value props) {
   return x_legend_list(props, items, 1);
 }
 
+/* Give the click handler its own slice, preserving caller fields and the
+ * original index independently of the SVG path and its padding. */
+static zx_value slice_detail(zx_value series, zx_value id, zx_value item, size_t row,
+                             zx_value color, double start, double end, double pad) {
+  zx_value detail = zxv_object(), index = zxv_number(row);
+  if (u_is_object(item)) {
+    zx_value keys = zxv_keys(item);
+    for (size_t k = 0; k < chart_count(keys); k++) {
+      zx_value key = u_at(keys, k);
+      zxv_set(detail, key, zxv_get(item, key));
+    }
+  }
+  if (x_missing(chart_get(detail, "id"))) {
+    zx_value prefix =
+        zxv_concat(zxv_string("auto-generated-pie-id-"), zxv_to_string(id));
+    u_set(detail, "id", u_number_suffix(zxv_concat(prefix, zxv_string("-")), row, ""));
+  }
+  double value = slice_value(item);
+  u_number(detail, "value", value);
+  u_set(detail, "index", index);
+  u_set(detail, "dataIndex", index);
+  u_number(detail, "startAngle", start);
+  u_number(detail, "endAngle", end);
+  u_number(detail, "padAngle", pad);
+  u_set(detail, "color", color);
+  zx_value formatter = chart_get(series, "valueFormatter");
+  zx_value formatted =
+      u_is_function(formatter)
+          ? zxv_call2(formatter, detail, zxv_record("dataIndex", index))
+          : zxv_undefined();
+  if (x_missing(formatted)) {
+    formatted = floor(value) == value ? x_tick_text(value, 0, 1, 1)
+                                      : zxv_to_string(zxv_number(value));
+  }
+  u_set(detail, "formattedValue", formatted);
+  return detail;
+}
+
 /* The slices of every series, drawn around the centers they hold. */
 static zx_value draw_pies(zx_value self, zx_value args) {
   (void)args;
@@ -258,6 +296,8 @@ static zx_value draw_pies(zx_value self, zx_value args) {
      * out of the whole turn before the values divide it. */
     const double room = (end - start) - chart_count(data) * pad;
     const double share = total ? room / total : 0;
+    zx_value click = chart_get(props, "onItemClick"),
+             series_id = x_series_id(series, i);
     zx_value arcs = zxv_array(), texts = zxv_array();
     const double minimum = x_number(series, "arcLabelMinAngle", 0);
     double at = start;
@@ -267,13 +307,18 @@ static zx_value draw_pies(zx_value self, zx_value args) {
       const double to = at + value * share + pad;
       ChartText path = {zxv_undefined(), 0};
       write_arc(&path, at + pad / 2, to - pad / 2, inner, outer);
-      zx_value drawn = zxv_record(
-          "cursor", zxv_string("unset"), "fill", slice_color(props, series, item, j),
-          "filter", zxv_string("none"), "stroke", zxv_string("#fff"), "stroke-width",
-          zxv_number(1), "stroke-linejoin", zxv_string("round"));
+      zx_value fill = slice_color(props, series, item, j);
+      zx_value drawn =
+          zxv_record("cursor", zxv_string("unset"), "fill", fill, "filter",
+                     zxv_string("none"), "stroke", zxv_string("#fff"), "stroke-width",
+                     zxv_number(1), "stroke-linejoin", zxv_string("round"));
       u_set(drawn, "className", zxv_string("MuiPieChart-arc"));
       u_set(drawn, "data-index", zxv_number(j));
       u_set(drawn, "d", chart_finish(&path));
+      if (u_is_function(click)) {
+        zx_value detail = slice_detail(series, series_id, item, j, fill, at, to, pad);
+        x_item_click(drawn, click, "pie", series_id, j, detail);
+      }
       u_push(arcs, u_element(zxv_string("path"), drawn, zxv_array()));
       /* The label of the slice, on the middle of its own angle. */
       const double middle = (at + to) / 2;
@@ -295,7 +340,7 @@ static zx_value draw_pies(zx_value self, zx_value args) {
     chart_append(&place, ")");
     zx_value group = u_node("g", "MuiPieChart-series", arcs);
     u_attr(group, "transform", chart_finish(&place));
-    u_attr(group, "data-series", x_series_id(series, i));
+    u_attr(group, "data-series", series_id);
     u_push(roots, group);
     ChartText spot = {zxv_undefined(), 0};
     chart_append(&spot, "translate(");
@@ -303,7 +348,7 @@ static zx_value draw_pies(zx_value self, zx_value args) {
     chart_append(&spot, ")");
     zx_value names_group = u_node("g", "MuiPieChart-seriesLabels", texts);
     u_attr(names_group, "transform", chart_finish(&spot));
-    u_attr(names_group, "data-series", x_series_id(series, i));
+    u_attr(names_group, "data-series", series_id);
     u_push(names, names_group);
   }
   zx_value nodes = zxv_list(u_node("g", "MuiPieChart-root", roots));

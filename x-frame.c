@@ -994,6 +994,26 @@ void x_polar_overlay(zx_value props, zx_value nodes, double x, double y) {
   }
 }
 
+static zx_value click_item(zx_value self, zx_value args) {
+  zx_value callback = u_at(self, 0), event = u_at(args, 0), item = u_at(self, 1);
+  return u_length(self) == 3 ? zxv_call3(callback, event, item, u_at(self, 2))
+                             : zxv_call2(callback, event, item);
+}
+
+/* Keep the source row even when a plot omits missing values. Pie callbacks
+ * also receive the processed slice as their third argument. */
+void x_item_click(zx_value props, zx_value callback, const char *type,
+                  zx_value series_id, size_t index, zx_value detail) {
+  zx_value item = zxv_record("type", zxv_string(type), "seriesId", series_id,
+                             "dataIndex", zxv_number(index));
+  zx_value bound = zxv_list(callback, item);
+  if (!u_is_undefined(detail)) {
+    u_push(bound, detail);
+  }
+  u_set(props, "onClick", zxv_bind(click_item, bound));
+  u_set(props, "cursor", zxv_string("pointer"));
+}
+
 zx_value x_series_id(zx_value series, size_t index) {
   return x_or(chart_get(series, "id"),
               u_number_suffix(zxv_string("auto-generated-id-"), (double)index, ""));

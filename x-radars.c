@@ -325,6 +325,8 @@ static zx_value draw_radars(zx_value self, zx_value args) {
     ChartText path = {zxv_undefined(), 0};
     chart_append(&path, "M ");
     int any = 0;
+    zx_value click = chart_get(props, "onMarkClick"),
+             series_id = x_series_id(series, i);
     zx_value dots = zxv_array();
     for (size_t j = 0; j < count && j < chart_count(data); j++) {
       const double value = point_value(u_at(data, j));
@@ -347,6 +349,9 @@ static zx_value draw_radars(zx_value self, zx_value args) {
                                 "fill", ink, "stroke", ink);
       u_set(dot, "className", zxv_string("MuiRadarChart-seriesMark"));
       u_set(dot, "cursor", zxv_string("unset"));
+      if (u_is_function(click)) {
+        x_item_click(dot, click, "radar", series_id, j, zxv_undefined());
+      }
       u_push(dots, u_element(zxv_string("circle"), dot, zxv_array()));
     }
     chart_append(&path, " Z");
@@ -358,10 +363,10 @@ static zx_value draw_radars(zx_value self, zx_value args) {
     u_set(drawn, "fill-opacity", zxv_number(0.2));
     u_set(drawn, "stroke-width", zxv_number(1));
     u_set(drawn, "cursor", zxv_string("unset"));
-    u_set(drawn, "data-series", x_series_id(series, i));
+    u_set(drawn, "data-series", series_id);
     u_push(areas, u_element(zxv_string("path"), drawn, zxv_array()));
     zx_value group = u_node("g", "", dots);
-    u_attr(group, "data-series", x_series_id(series, i));
+    u_attr(group, "data-series", series_id);
     u_push(marks, group);
   }
   for (size_t i = 0; i < u_length(areas); i++) {

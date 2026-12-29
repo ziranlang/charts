@@ -652,6 +652,7 @@ static zx_value mark_plot(XFrame *frame, XStacks *stacks) {
     XRun run;
     points_of(series, frame, names, values, 0, &run);
     zx_value getter = chart_get(series->config, "colorGetter");
+    zx_value click = chart_get(frame->props, "onMarkClick");
     zx_value marks = zxv_array();
     for (size_t j = 0; j < run.count; j++) {
       /* A mark that the series leaves out stands only where its function says. */
@@ -672,7 +673,6 @@ static zx_value mark_plot(XFrame *frame, XStacks *stacks) {
                           zxv_string("unset"));
         u_set(mark, "stroke", stroke);
         u_set(mark, "className", zxv_string("MuiLineChart-mark"));
-        mark = u_element(zxv_string("circle"), mark, zxv_array());
       } else {
         ChartText place = {zxv_undefined(), 0};
         chart_append(&place, "translate(");
@@ -682,8 +682,11 @@ static zx_value mark_plot(XFrame *frame, XStacks *stacks) {
                           "cursor", zxv_string("unset"), "stroke-width", zxv_number(2));
         u_set(mark, "className", zxv_string("MuiLineChart-mark"));
         u_set(mark, "stroke", stroke);
-        mark = u_element(zxv_string("path"), mark, zxv_array());
       }
+      if (u_is_function(click)) {
+        x_item_click(mark, click, "line", series->id, row, zxv_undefined());
+      }
+      mark = u_element(zxv_string(round ? "circle" : "path"), mark, zxv_array());
       u_set(mark, "data-series-id", series->id);
       u_set(mark, "data-series", series->id);
       u_set(mark, "data-index", zxv_number(run.rows[j]));

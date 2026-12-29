@@ -296,10 +296,6 @@ static zx_value round_bar(XBar bar, const XBarMask *mask, int level, double radi
   return chart_finish(&path);
 }
 
-static zx_value clicked(zx_value self, zx_value args) {
-  return zxv_call2(u_at(self, 0), u_at(args, 0), u_at(self, 1));
-}
-
 /* A bar, cut at the edges of the plot. */
 static zx_value draw_bar(XFrame *frame, XBar bar, const XBarMask *mask, double radius,
                          int level, zx_value color, zx_value color_class) {
@@ -331,10 +327,7 @@ static zx_value draw_bar(XFrame *frame, XBar bar, const XBarMask *mask, double r
   u_set(props, "className", zxv_concat(zxv_string("MuiBarChart-element"), color_class));
   zx_value click = chart_get(frame->props, "onItemClick");
   if (u_is_function(click)) {
-    zx_value item = zxv_record("type", zxv_string("bar"), "seriesId", bar.series->id,
-                               "dataIndex", zxv_number(bar.index));
-    u_set(props, "onClick", zxv_bind(clicked, zxv_list(click, item)));
-    u_set(props, "cursor", zxv_string("pointer"));
+    x_item_click(props, click, "bar", bar.series->id, bar.index, zxv_undefined());
   }
   return u_element(zxv_string(tag), props, zxv_array());
 }

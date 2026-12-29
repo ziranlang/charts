@@ -231,6 +231,8 @@ static zx_value draw_scatters(zx_value self, zx_value args) {
     zx_value marks = zxv_array();
     const size_t count = chart_count(data);
     const zx_value circle = zxv_string("circle"), cursor = zxv_string("unset");
+    const zx_value click = chart_get(props, "onItemClick");
+    const zx_value series_id = x_series_id(series, i);
     const zx_value marker = zxv_string("MuiScatterChart-marker");
     const zx_value prefix = zxv_string("translate("), separator = zxv_string(", "),
                    end = zxv_string(")");
@@ -282,6 +284,9 @@ static zx_value draw_scatters(zx_value self, zx_value args) {
       zx_value mark = zxv_record("cx", zxv_number(0), "cy", zxv_number(0), "r",
                                  zxv_number(radius), "cursor", cursor, "transform",
                                  place, "fill", fill, "className", marker);
+      if (u_is_function(click)) {
+        x_item_click(mark, click, "scatter", series_id, j, zxv_undefined());
+      }
       u_push(marks, u_element(circle, mark, zxv_array()));
     }
     if (connected) {
@@ -297,7 +302,7 @@ static zx_value draw_scatters(zx_value self, zx_value args) {
     }
     empty &= !chart_count(marks);
     zx_value group = u_node("g", "MuiScatterChart-series", marks);
-    u_attr(group, "data-series", x_series_id(series, i));
+    u_attr(group, "data-series", series_id);
     u_push(roots, group);
   }
   /* The original draws its axes first, then the grid, then the marks. */
