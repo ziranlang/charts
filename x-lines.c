@@ -1152,47 +1152,10 @@ static zx_value draw_lines(zx_value self, zx_value args) {
   return zxv_list(svg);
 }
 
-/* What a screen reader says: the values of a chart of lines with theirs. */
-static zx_value describe_lines(zx_value props) {
-  zx_value all = chart_get(props, "series"), dataset = chart_get(props, "dataset");
-  zx_value configs = chart_get(props, "xAxis");
-  XAxis names = {0};
-  names.config = chart_count(configs) ? u_at(configs, 0) : zxv_object();
-  names.data = x_dataset(dataset, names.config);
-  ChartText text = {zxv_undefined(), 0};
-  for (size_t i = 0; i < chart_count(all); i++) {
-    zx_value series = u_at(all, i), data = x_dataset(dataset, series);
-    zx_value label = x_label(series, "tooltip");
-    if (!x_missing(label)) {
-      chart_append(&text, text.length ? ". " : "");
-      chart_append_value(&text, chart_display_text(label));
-      chart_append(&text, ": ");
-    } else if (text.length) {
-      chart_append(&text, ". ");
-    }
-    for (size_t j = 0; j < chart_count(data); j++) {
-      zx_value value = u_at(data, j), name = chart_at(names.data, j);
-      chart_append(&text, j ? "; " : "");
-      if (!u_is_undefined(name)) {
-        chart_append_value(&text, chart_display_text(x_category(&names, name)));
-        chart_append(&text, ", ");
-      }
-      zx_value formatter = chart_get(series, "valueFormatter");
-      zx_value written =
-          u_is_null(value) ? zxv_string("No value")
-          : u_is_function(formatter)
-              ? zxv_call2(formatter, value, zxv_record("dataIndex", zxv_number(j)))
-              : value;
-      chart_append_value(&text, chart_display_text(written));
-    }
-  }
-  return chart_finish(&text);
-}
-
 static zx_value line_chart(zx_value hooks, zx_value args) {
   zx_value props = x_visibility(u_at(args, 0), hooks, "line");
   props = x_axis_hover(props, hooks, 0);
-  return x_chart_marks(props, hooks, describe_lines(props), draw_lines,
+  return x_chart_marks(props, hooks, zxv_string("line"), draw_lines,
                        "MuiChartsWrapper-root MuiLineChart-wrapper", 1);
 }
 

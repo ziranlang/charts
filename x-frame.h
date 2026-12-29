@@ -96,13 +96,13 @@ zx_value x_axis_color(const XAxis *values, const XAxis *names, zx_value data,
 zx_value x_item_color(zx_value getter, zx_value color, zx_value value, size_t index);
 zx_value x_label(zx_value series, const char *place);
 zx_value x_category(XAxis *axis, zx_value value);
-zx_value x_chart(zx_value props, zx_value hooks, zx_value description, XDraw draw,
+zx_value x_chart(zx_value props, zx_value hooks, zx_value kind, XDraw draw,
                  const char *root);
-zx_value x_chart_marks(zx_value props, zx_value hooks, zx_value description, XDraw draw,
+zx_value x_chart_marks(zx_value props, zx_value hooks, zx_value kind, XDraw draw,
                        const char *root, int lines);
 /* Build the default legend only when its slot is visible and not overridden. */
 typedef zx_value (*XLegend)(zx_value props);
-zx_value x_chart_custom(zx_value props, zx_value hooks, zx_value description,
-                        XDraw draw, const char *root, XLegend default_legend, int pie);
+zx_value x_chart_custom(zx_value props, zx_value hooks, zx_value kind, XDraw draw,
+                        const char *root, XLegend default_legend, int pie);
 
 #endif

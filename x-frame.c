@@ -5,6 +5,7 @@
 #include <string.h>
 
 #include "x-gradients.h"
+#include "x-keyboard.h"
 
 int x_missing(zx_value value) {
   return u_is_undefined(value) || u_is_null(value);
@@ -1724,22 +1725,31 @@ static zx_value sized(zx_value self, zx_value args) {
   return zxv_boolean(1);
 }
 
-zx_value x_chart_custom(zx_value props, zx_value hooks, zx_value description,
-                        XDraw draw, const char *root, XLegend default_legend, int pie) {
+zx_value x_chart_custom(zx_value props, zx_value hooks, zx_value kind, XDraw draw,
+                        const char *root, XLegend default_legend, int pie) {
   zx_value own_id = zxv_call0(u_get(hooks, "id"));
   zx_value id = x_or(chart_get(props, "id"), own_id);
   zx_value size = zxv_call1(u_get(hooks, "state"), zxv_null());
   zx_value style = zxv_concat(zxv_string("width:"), pixels_or_all(props, "width"));
   style = zxv_concat(u_suffix(style, ";height:"), pixels_or_all(props, "height"));
-  zx_value surface = u_node("div", "MuiChartsLayerContainer-root MuiChartsSurface-root",
-                            draw(zxv_list(props, id, u_at(size, 0)), zxv_undefined()));
+  zx_value state = zxv_call1(u_get(hooks, "state"), zxv_null());
+  zx_value focus = x_missing(u_at(state, 0)) ||
+                           zxv_truth(chart_get(props, "disableKeyboardNavigation"))
+                       ? zxv_undefined()
+                       : zxv_record("current", u_at(state, 0));
+  zx_value layers = draw(zxv_list(props, id, u_at(size, 0), focus), zxv_undefined());
+  chart_keyboard(props, state, kind, id, layers, focus);
+  zx_value surface =
+      u_node("div", "MuiChartsLayerContainer-root MuiChartsSurface-root", layers);
   u_attr(surface, "onLayout", zxv_bind(sized, size));
   if (x_missing(chart_get(props, "id"))) {
     u_attr(surface, "id", id);
   }
   u_attr(surface, "style", style);
-  u_attr(surface, "role", zxv_string("img"));
-  u_attr(surface, "aria-label", x_or(chart_get(props, "title"), description));
+  u_attr(surface, "role", zxv_string("none"));
+  if (!x_missing(chart_get(props, "title"))) {
+    u_attr(surface, "aria-label", chart_get(props, "title"));
+  }
   zx_value children = zxv_array(), about = chart_get(props, "desc");
   zx_value slots = chart_get(props, "slots"), toolbar = chart_get(slots, "toolbar");
   if (zxv_truth(chart_get(props, "showToolbar")) && u_is_function(toolbar)) {
@@ -1774,13 +1784,13 @@ zx_value x_chart_custom(zx_value props, zx_value hooks, zx_value description,
   return u_element(zxv_string("div"), wrapper, children);
 }
 
-zx_value x_chart_marks(zx_value props, zx_value hooks, zx_value description, XDraw draw,
+zx_value x_chart_marks(zx_value props, zx_value hooks, zx_value kind, XDraw draw,
                        const char *root, int lines) {
-  return x_chart_custom(props, hooks, description, draw, root,
+  return x_chart_custom(props, hooks, kind, draw, root,
                         lines ? line_legend : square_legend, 0);
 }
 
-zx_value x_chart(zx_value props, zx_value hooks, zx_value description, XDraw draw,
+zx_value x_chart(zx_value props, zx_value hooks, zx_value kind, XDraw draw,
                  const char *root) {
-  return x_chart_custom(props, hooks, description, draw, root, square_legend, 0);
+  return x_chart_custom(props, hooks, kind, draw, root, square_legend, 0);
 }

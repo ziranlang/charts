@@ -639,48 +639,11 @@ zx_value x_bar_plot(zx_value props) {
   return zxv_call1(bar_plot_component, props);
 }
 
-/* What a screen reader says: the values with their categories, series by series. */
-static zx_value describe(zx_value props) {
-  zx_value all = chart_get(props, "series"), dataset = chart_get(props, "dataset");
-  zx_value configs = chart_get(props, x_layout(props) ? "yAxis" : "xAxis");
-  XAxis names = {0};
-  names.config = chart_at(configs, 0);
-  names.data = x_dataset(dataset, names.config);
-  ChartText text = {zxv_undefined(), 0};
-  for (size_t i = 0; i < chart_count(all); i++) {
-    zx_value series = u_at(all, i), data = x_dataset(dataset, series);
-    zx_value label = x_label(series, "tooltip");
-    zx_value formatter = chart_get(series, "valueFormatter");
-    if (!x_missing(label)) {
-      chart_append(&text, text.length ? ". " : "");
-      chart_append_value(&text, chart_display_text(label));
-      chart_append(&text, ": ");
-    } else if (text.length) {
-      chart_append(&text, ". ");
-    }
-    for (size_t j = 0; j < chart_count(data); j++) {
-      zx_value value = u_at(data, j), name = chart_at(names.data, j);
-      chart_append(&text, j ? "; " : "");
-      if (!u_is_undefined(name)) {
-        chart_append_value(&text, chart_display_text(x_category(&names, name)));
-        chart_append(&text, ", ");
-      }
-      zx_value written =
-          u_is_null(value) ? zxv_string("No value")
-          : u_is_function(formatter)
-              ? zxv_call2(formatter, value, zxv_record("dataIndex", zxv_number(j)))
-              : value;
-      chart_append_value(&text, chart_display_text(written));
-    }
-  }
-  return chart_finish(&text);
-}
-
 static zx_value bar_chart(zx_value hooks, zx_value args) {
   zx_value props = x_visibility(u_at(args, 0), hooks, "bar");
   props = x_axis_hover(props, hooks, 0);
   props = x_hover(props, hooks);
-  return x_chart(props, hooks, describe(props), draw,
+  return x_chart(props, hooks, zxv_string("bar"), draw,
                  "MuiChartsWrapper-root MuiBarChart-wrapper");
 }
 

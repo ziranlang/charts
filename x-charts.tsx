@@ -258,6 +258,8 @@ export interface ChartsLegendProps {
 }
 
 interface CommonChartProps {
+  disableKeyboardNavigation?: boolean;
+  experimentalFeatures?: { keyboardActivation?: boolean };
   highlightedItem?: {
     type?: "bar" | "line" | "scatter" | "pie" | "radar";
     seriesId: SeriesId;
@@ -287,7 +289,12 @@ interface CommonChartProps {
     toolbar?: Record<string, unknown>;
   };
   loading?: boolean;
-  localeText?: { loading?: string; noData?: string };
+  localeText?: {
+    loading?: string;
+    noData?: string;
+    a11yConnector?: string;
+    a11yNoValue?: string;
+  };
   grid?: { vertical?: boolean; horizontal?: boolean };
   /** Nothing moves yet, with or without it. */
   skipAnimation?: boolean;
@@ -634,6 +641,10 @@ export interface RadarConfig {
 }
 
 export interface RadarSeries {
+  valueFormatter?: (
+    value: number | null,
+    context: { dataIndex: number }
+  ) => string | null;
   highlightScope?: HighlightScope;
   colorGetter?: ColorGetter<number | null>;
   type?: "radar";

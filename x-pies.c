@@ -364,25 +364,6 @@ static zx_value slice_label_text(zx_value series, zx_value item, double value) {
   return zxv_undefined();
 }
 
-/* What a screen reader says: the values with their labels. */
-static zx_value describe_pies(zx_value props) {
-  zx_value all = chart_get(props, "series");
-  ChartText text = {zxv_undefined(), 0};
-  for (size_t i = 0; i < chart_count(all); i++) {
-    zx_value data = chart_get(u_at(all, i), "data");
-    for (size_t j = 0; j < chart_count(data); j++) {
-      zx_value item = u_at(data, j), label = chart_get(item, "label");
-      chart_append(&text, text.length ? ". " : "");
-      if (!x_missing(label)) {
-        chart_append_value(&text, chart_display_text(label));
-        chart_append(&text, ": ");
-      }
-      chart_append_value(&text, chart_display_text(zxv_number(slice_value(item))));
-    }
-  }
-  return chart_finish(&text);
-}
-
 /* The legend of a pie: one entry for every slice that names itself. */
 static zx_value pie_legend(zx_value props) {
   zx_value all = chart_get(props, "series"), items = zxv_array();
@@ -599,6 +580,7 @@ static zx_value draw_pies(zx_value self, zx_value args) {
   const double drawing_h = height - top - bottom;
   const double available = fmin(drawing_w, drawing_h) / 2;
   const double turn = M_PI / 180;
+  zx_value focus = chart_at(self, 3), current = chart_get(focus, "current");
   zx_value click = chart_get(props, "onItemClick");
   int hover = u_is_function(chart_get(props, "__setItemHover"));
   int interactive = hover || u_is_function(click);
@@ -684,8 +666,13 @@ static zx_value draw_pies(zx_value self, zx_value args) {
       u_set(drawn, "data-index", zxv_number(j));
       path.data[path.length] = 0;
       u_set(drawn, "d", zxv_string(path.data));
-      if (processed) {
+      int focused = !x_missing(current) && i == (size_t)u_int(current, 0) &&
+                    j == (size_t)u_int(current, 1);
+      if (processed || focused) {
         item = slice_detail(series, series_id, item, j, fill, arc, pad);
+      }
+      if (focused) {
+        u_set(focus, "slice", item);
       }
       if (interactive && !arc.hidden && fabs(to - at) > 1e-12) {
         zx_value hit = processed
@@ -770,7 +757,7 @@ static zx_value draw_pies(zx_value self, zx_value args) {
 static zx_value pie_chart(zx_value hooks, zx_value args) {
   zx_value props = x_visibility(u_at(args, 0), hooks, "pie");
   props = x_hover(props, hooks);
-  return x_chart_custom(props, hooks, describe_pies(props), draw_pies,
+  return x_chart_custom(props, hooks, zxv_string("pie"), draw_pies,
                         "MuiChartsWrapper-root MuiPieChart-wrapper", pie_legend, 1);
 }
 

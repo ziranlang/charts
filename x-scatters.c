@@ -142,26 +142,6 @@ static zx_value scatter_legend(zx_value props) {
   return x_legend_list(props, items, 0);
 }
 
-/* What a screen reader says: the points of every series. */
-static zx_value describe_scatters(zx_value props) {
-  zx_value all = chart_get(props, "series");
-  ChartText text = {zxv_undefined(), 0};
-  for (size_t i = 0; i < chart_count(all); i++) {
-    zx_value series = u_at(all, i), data = chart_get(series, "data");
-    zx_value label = x_label(series, "tooltip");
-    if (!x_missing(label)) {
-      chart_append(&text, text.length ? ". " : "");
-      chart_append_value(&text, chart_display_text(label));
-      chart_append(&text, ": ");
-    } else if (text.length) {
-      chart_append(&text, ". ");
-    }
-    chart_append_number(&text, (double)chart_count(data));
-    chart_append(&text, chart_count(data) == 1 ? " point" : " points");
-  }
-  return chart_finish(&text);
-}
-
 typedef struct ScatterAxis {
   zx_value id, data;
   XMap colors, sizes;
@@ -424,7 +404,7 @@ static zx_value scatter_chart(zx_value hooks, zx_value args) {
   zx_value props = x_visibility(scatter_props(u_at(args, 0)), hooks, "scatter");
   props = x_axis_hover(props, hooks, 1);
   props = x_hover(props, hooks);
-  return x_chart_custom(props, hooks, describe_scatters(props), draw_scatters,
+  return x_chart_custom(props, hooks, zxv_string("scatter"), draw_scatters,
                         "MuiChartsWrapper-root MuiScatterChart-wrapper", scatter_legend,
                         0);
 }
