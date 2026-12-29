@@ -42,9 +42,9 @@
     }
   },
   "dependencies": {
-    "ziran/react": "84569b900a004edcb0cd6fcd3b74a52f8486cb3b",
+    "ziran/react": "9401b95a8ffaea3edbe6ac969b2524011c182851",
     "ziran/time": "4ec713765241f0707c09caf5c32ff6ae7430eeaf",
-    "ziran/ui": "aca0ae07210ac687e85d94edc7eea717bd78ced1"
+    "ziran/ui": "672905c87f42daaf3aff9652d3849479e26b5f4c"
   },
   "assets": [
     "LICENSE",
