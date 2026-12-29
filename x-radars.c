@@ -320,6 +320,7 @@ static zx_value draw_radars(zx_value self, zx_value args) {
   for (size_t i = 0; i < chart_count(all); i++) {
     zx_value series = u_at(all, i), data = chart_get(series, "data");
     zx_value class_name, color = x_color(props, series, i, &class_name);
+    zx_value getter = chart_get(series, "colorGetter");
     const int filled = zxv_truth(chart_get(series, "fillArea"));
     ChartText path = {zxv_undefined(), 0};
     chart_append(&path, "M ");
@@ -340,9 +341,10 @@ static zx_value draw_radars(zx_value self, zx_value args) {
       if (zxv_truth(chart_get(series, "hideMark"))) {
         continue;
       }
+      zx_value ink = x_item_color(getter, color, zxv_number(value), j);
       zx_value dot = zxv_record("cx", zxv_number(cx + r * sin(angle)), "cy",
                                 zxv_number(cy - r * cos(angle)), "r", zxv_number(3),
-                                "fill", color, "stroke", color);
+                                "fill", ink, "stroke", ink);
       u_set(dot, "className", zxv_string("MuiRadarChart-seriesMark"));
       u_set(dot, "cursor", zxv_string("unset"));
       u_push(dots, u_element(zxv_string("circle"), dot, zxv_array()));

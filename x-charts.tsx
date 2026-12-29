@@ -27,6 +27,8 @@ import type { ClickEvent } from "ziran";
 
 type LabelMarkType = "circle" | "square" | "line" | "line+mark";
 
+type ColorGetter<T> = (item: { value: T; dataIndex: number }) => string;
+
 type AxisId = string | number;
 type SeriesId = string | number;
 type Row = Record<string, unknown>;
@@ -121,6 +123,7 @@ export interface BarItemIdentifier {
 }
 
 export interface BarSeries {
+  colorGetter?: ColorGetter<number | null>;
   type?: "bar";
   id?: SeriesId;
   data?: readonly (number | null)[];
@@ -176,6 +179,7 @@ interface CommonChartProps {
 }
 
 export interface BarChartProps extends CommonChartProps {
+  axesGap?: number;
   series: readonly BarSeries[];
   xAxis?: readonly XAxis[];
   yAxis?: readonly YAxis[];
@@ -206,6 +210,7 @@ export interface LineItemIdentifier {
 }
 
 export interface LineSeries {
+  colorGetter?: ColorGetter<number | null>;
   type?: "line";
   id?: SeriesId;
   data?: readonly (number | null)[];
@@ -233,6 +238,7 @@ export interface LineSeries {
 }
 
 export interface LineChartProps extends CommonChartProps {
+  axesGap?: number;
   series: readonly LineSeries[];
   xAxis?: readonly XAxis[];
   yAxis?: readonly YAxis[];
@@ -319,14 +325,18 @@ export interface ScatterItem {
   x: number;
   y: number;
   z?: number;
+  colorValue?: number;
+  sizeValue?: number;
   /** Radius in SVG units, overriding markerSize. Zero hides the mark. */
   radius?: number;
 }
 
 export interface ScatterSeries {
+  colorGetter?: ColorGetter<ScatterItem>;
   type?: "scatter";
   id?: SeriesId;
-  data: readonly ScatterItem[];
+  data?: readonly ScatterItem[];
+  valueGetter?: (item: any) => ScatterItem;
   /** Join consecutive points in data order with straight segments. */
   line?: boolean;
   /** Default radius in SVG units (4). Set to zero for a line-only series. */
@@ -338,10 +348,18 @@ export interface ScatterSeries {
   yAxisId?: AxisId;
   valueFormatter?: (value: { x: number; y: number }) => string;
   /** The keys of the dataset that hold the x and y of every point. */
-  datasetKeys?: { x: string; y: string; id?: string };
+  datasetKeys?: {
+    x: string;
+    y: string;
+    id?: string;
+    z?: string;
+    colorValue?: string;
+    sizeValue?: string;
+  };
 }
 
 export interface ScatterChartProps extends CommonChartProps {
+  axesGap?: number;
   series: readonly ScatterSeries[];
   xAxis?: readonly (XAxis<number> & { scaleType?: "linear" | "log" })[];
   yAxis?: readonly (YAxis<number> & { scaleType?: "linear" | "log" })[];
@@ -371,6 +389,7 @@ export interface RadarConfig {
 }
 
 export interface RadarSeries {
+  colorGetter?: ColorGetter<number | null>;
   type?: "radar";
   id?: SeriesId;
   data: readonly (number | null)[];

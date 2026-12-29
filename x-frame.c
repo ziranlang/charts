@@ -179,6 +179,8 @@ static XAxis *read_axes(XFrame *frame, int upright, int categories, int points,
   *count = chart_count(configs);
   XAxis *axes = chart_allocate(*count, sizeof *axes);
   double taken[] = {0, 0, 0};
+  int occupied[] = {0, 0, 0};
+  const double gap = x_number(frame->props, "axesGap", 0);
   for (size_t i = 0; i < *count; i++) {
     XAxis *axis = &axes[i];
     axis->config = u_at(configs, i);
@@ -212,8 +214,12 @@ static XAxis *read_axes(XFrame *frame, int upright, int categories, int points,
     const double usual =
         (upright ? 45 : 25) + (zxv_truth(chart_get(axis->config, "label")) ? 20 : 0);
     axis->size = x_number(axis->config, upright ? "width" : "height", usual);
+    if (occupied[axis->position]) {
+      taken[axis->position] += gap;
+    }
     axis->offset = taken[axis->position];
     if (axis->position != X_NONE) {
+      occupied[axis->position] = 1;
       taken[axis->position] += axis->size;
     }
     axis->low = CHART_INFINITY;
@@ -1004,6 +1010,13 @@ zx_value x_color(zx_value props, zx_value series, size_t index, zx_value *class_
   *class_name =
       u_number_suffix(zxv_string(" MuiCharts-color"), (double)(index % 7), "");
   return zxv_string(usual[index % 7]);
+}
+
+zx_value x_item_color(zx_value getter, zx_value color, zx_value value, size_t index) {
+  if (!u_is_function(getter)) {
+    return color;
+  }
+  return zxv_call1(getter, zxv_record("value", value, "dataIndex", zxv_number(index)));
 }
 
 zx_value x_label(zx_value series, const char *place) {

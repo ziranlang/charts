@@ -5,6 +5,74 @@
 
 /* ScatterChart of MUI X Charts: the marks of scattered points and bubbles. */
 
+/* Keep callers' series and dataset untouched. A mapped series is shared by
+ * the accessible description, domain calculation and marker pass. */
+static zx_value with_field(zx_value source, const char *name, zx_value value) {
+  zx_value result = zxv_object(), keys = zxv_keys(source);
+  for (size_t i = 0; i < chart_count(keys); i++) {
+    zx_value key = u_at(keys, i);
+    zxv_set(result, key, zxv_get(source, key));
+  }
+  u_set(result, name, value);
+  return result;
+}
+
+static zx_value scatter_data(zx_value dataset, zx_value keys, zx_value getter) {
+  static const char *const fields[] = {"x", "y", "id", "z", "colorValue", "sizeValue"};
+  zx_value columns[sizeof fields / sizeof fields[0]];
+  const char *names[sizeof fields / sizeof fields[0]];
+  size_t count = 0;
+  if (!x_missing(keys)) {
+    if (!zxv_is_string(chart_get(keys, "x")) || !zxv_is_string(chart_get(keys, "y"))) {
+      chart_error("MUI X Charts: scatter datasetKeys requires x and y fields");
+    }
+    for (size_t i = 0; i < sizeof fields / sizeof fields[0]; i++) {
+      zx_value key = chart_get(keys, fields[i]);
+      if (!u_is_undefined(key)) {
+        names[count] = fields[i];
+        columns[count++] = key;
+      }
+    }
+  }
+  const int callback = u_is_function(getter);
+  zx_value data = zxv_array();
+  for (size_t j = 0; j < chart_count(dataset); j++) {
+    zx_value row = u_at(dataset, j);
+    if (callback) {
+      u_push(data, zxv_call3(getter, row, zxv_number(j), dataset));
+    } else {
+      zx_value point = zxv_object();
+      for (size_t k = 0; k < count; k++) {
+        u_set(point, names[k], zxv_get(row, columns[k]));
+      }
+      u_push(data, point);
+    }
+  }
+  return data;
+}
+
+static zx_value scatter_props(zx_value props) {
+  zx_value dataset = chart_get(props, "dataset"), series = chart_get(props, "series");
+  zx_value mapped = zxv_undefined();
+  for (size_t i = 0; i < chart_count(series); i++) {
+    zx_value config = u_at(series, i), keys = chart_get(config, "datasetKeys");
+    zx_value getter = chart_get(config, "valueGetter");
+    if (!x_missing(keys) || u_is_function(getter)) {
+      if (u_is_undefined(mapped)) {
+        mapped = zxv_array();
+        for (size_t j = 0; j < i; j++) {
+          u_push(mapped, u_at(series, j));
+        }
+      }
+      config = with_field(config, "data", scatter_data(dataset, keys, getter));
+    }
+    if (!u_is_undefined(mapped)) {
+      u_push(mapped, config);
+    }
+  }
+  return u_is_undefined(mapped) ? props : with_field(props, "series", mapped);
+}
+
 /* The value of one point of a series. */
 static double point_value(zx_value point, const char *name) {
   zx_value value = chart_get(point, name);
@@ -109,6 +177,7 @@ static zx_value draw_scatters(zx_value self, zx_value args) {
     zx_value class_name, color = x_color(props, series, i, &class_name);
     XAxis *names = &frame.x[x_find_axis(&frame, 0, chart_get(series, "xAxisId"))];
     XAxis *values = &frame.y[x_find_axis(&frame, 1, chart_get(series, "yAxisId"))];
+    zx_value getter = chart_get(series, "colorGetter");
     const int line = zxv_truth(chart_get(series, "line"));
     int previous = 0, connected = 0;
     ChartText path = {zxv_undefined(), 0};
@@ -143,7 +212,7 @@ static zx_value draw_scatters(zx_value self, zx_value args) {
       zx_value mark = zxv_record("cx", zxv_number(0), "cy", zxv_number(0), "r",
                                  zxv_number(radius), "cursor", zxv_string("unset"));
       u_set(mark, "transform", chart_finish(&place));
-      u_set(mark, "fill", color);
+      u_set(mark, "fill", x_item_color(getter, color, point, j));
       u_set(mark, "className", zxv_string("MuiScatterChart-marker"));
       u_push(marks, u_element(zxv_string("circle"), mark, zxv_array()));
     }
@@ -186,7 +255,7 @@ static zx_value draw_scatters(zx_value self, zx_value args) {
 }
 
 static zx_value scatter_chart(zx_value hooks, zx_value args) {
-  zx_value props = u_at(args, 0);
+  zx_value props = scatter_props(u_at(args, 0));
   return x_chart_custom(props, hooks, describe_scatters(props), draw_scatters,
                         "MuiChartsWrapper-root MuiScatterChart-wrapper",
                         scatter_legend(props), 0);

@@ -417,12 +417,20 @@ zx_value x_draw_bars(XFrame *frame, XStacks *stacks, int level) {
   while ((series = next_series(stacks, &group, &at))) {
     zx_value nodes = zxv_array(), texts = zxv_array(), color_class;
     zx_value color = x_color(frame->props, series->config, series->index, &color_class);
+    zx_value getter = chart_get(series->config, "colorGetter");
+    if (u_is_function(getter)) {
+      color_class = zxv_string("");
+    }
     const int labelled = zxv_truth(chart_get(series->config, "barLabel"));
     for (size_t i = 0; i < count; i++) {
       if (bars[i].series != series) {
         continue;
       }
-      u_push(nodes, draw_bar(frame, bars[i], bars, count, level, color, color_class));
+      size_t row = bars[i].index;
+      zx_value fill = u_is_function(getter)
+                          ? x_item_color(getter, color, u_at(series->data, row), row)
+                          : color;
+      u_push(nodes, draw_bar(frame, bars[i], bars, count, level, fill, color_class));
       zx_value text = labelled ? draw_label(bars[i], level) : zxv_undefined();
       if (!u_is_undefined(text)) {
         u_push(texts, text);

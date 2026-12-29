@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Map scatter datasets to points, color individual chart marks and adjust gaps between axes.
 - Show loading and empty overlays on pie and radar charts, localize supported overlays and hide labels on narrow pie slices.
 - Draw custom SVG children and legend symbols across X Charts.
 - Order large stacks faster while keeping tied series in input order.
