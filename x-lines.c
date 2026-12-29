@@ -102,8 +102,10 @@ void x_measure_lines(XStacks *stacks, XFrame *frame) {
       }
     }
     /* A level axis of numbers takes its ends from its own data. */
-    if (!names->band && !names->point) {
-      for (size_t j = 0; j < chart_count(names->data); j++) {
+    if (!names->band && !names->point && !names->measured_data) {
+      names->measured_data = 1;
+      const size_t length = chart_count(names->data);
+      for (size_t j = 0; j < length; j++) {
         zx_value at = u_at(names->data, j);
         if (zxv_is_number(at)) {
           const double number = zxv_as_number(at);
@@ -767,8 +769,7 @@ static zx_value line_plot(XFrame *frame, XStacks *stacks, XPlots *plots) {
   return u_node("g", "MuiLineChart-linePlot", nodes);
 }
 
-/* The marks of a chart, one at every value that asks for one. */
-static zx_value mark_plot(XFrame *frame, XStacks *stacks) {
+static const char *mark_shape(XSeries *series, size_t i) {
   /* The outline of each shape, in the order the original turns its names
    * around: a circle, a square, a diamond, a cross, a star, a triangle and a
    * wye. The circle is one element of its own. */
@@ -784,6 +785,85 @@ static zx_value mark_plot(XFrame *frame, XStacks *stacks) {
       "M0,-7.019L6.079,3.51L-6.079,3.51Z",
       "M2.159,1.246L2.159,5.564L-2.159,5.564L-2.159,1.246L-5.898,-0.912L"
       "-3.739,-4.652L0,-2.493L3.739,-4.652L5.898,-0.912Z"};
+  static const char *const usual[] = {"circle", "square",   "diamond", "cross",
+                                      "star",   "triangle", "wye"};
+  zx_value shape = chart_get(series->config, "shape");
+  /* Without a shape of its own, a series takes the one at its place, which
+   * the original turns around its seven usual shapes. */
+  const char *drawn = NULL;
+  for (size_t s = 0; s < 7; s++) {
+    if (!x_missing(shape) ? u_is(shape, usual[s]) : s == i % 7) {
+      drawn = shapes[s];
+      break;
+    }
+  }
+  return drawn ? drawn : "";
+}
+
+static void line_highlights(XFrame *frame, XStacks *stacks, zx_value nodes) {
+  const int disabled = zxv_truth(chart_get(frame->props, "disableLineItemHighlight"));
+  for (size_t i = 0; i < stacks->count; i++) {
+    XSeries *series = &stacks->series[i];
+    if (series->hidden || !series->count || !x_is_line(series->config)) {
+      continue;
+    }
+    XAxis *names = &frame->x[series->x], *values = &frame->y[series->y];
+    size_t selected = names->selected;
+    if (selected && zxv_truth(x_or(chart_get(series->config, "disableHighlight"),
+                                   zxv_boolean(disabled)))) {
+      selected = 0;
+    }
+    if (!selected) {
+      zx_value mark = chart_get(series->config, "showMark");
+      int first = u_is(mark, "start");
+      if (!first && !u_is(mark, "end")) {
+        continue;
+      }
+      for (size_t j = 0; j < series->count; j++) {
+        size_t index = first ? j : series->count - 1 - j;
+        if (!x_missing(u_at(series->data, index))) {
+          selected = index + 1;
+          break;
+        }
+      }
+    }
+    if (!selected || selected > series->count ||
+        x_missing(u_at(series->data, selected - 1))) {
+      continue;
+    }
+    size_t row = selected - 1;
+    double x = level_place(names, row), y = x_place(values->scale, series->end[row]);
+    if (!(x >= frame->left - 1 && x <= frame->right && y >= frame->top - 1 &&
+          y <= frame->bottom)) {
+      continue;
+    }
+    zx_value unused,
+        color = x_color(frame->props, series->config, series->index, &unused);
+    color = x_axis_color(values, names, series->data, row,
+                         chart_get(series->config, "colorGetter"), color);
+    const char *shape = mark_shape(series, i);
+    zx_value node =
+        u_node(*shape ? "path" : "circle", "MuiLineChart-highlight", zxv_array());
+    if (*shape) {
+      u_attr(node, "d", zxv_string(shape));
+    } else {
+      u_attr(node, "cx", zxv_number(0));
+      u_attr(node, "cy", zxv_number(0));
+      u_attr(node, "r", zxv_number(5));
+    }
+    ChartText place = {zxv_undefined(), 0};
+    chart_append(&place, "translate(");
+    chart_append_point(&place, x, " ", y);
+    chart_append(&place, ")");
+    u_attr(node, "transform", chart_finish(&place));
+    u_attr(node, "fill", color);
+    u_attr(node, "pointer-events", zxv_string("none"));
+    u_push(nodes, node);
+  }
+}
+
+/* The marks of a chart, one at every value that asks for one. */
+static zx_value mark_plot(XFrame *frame, XStacks *stacks) {
   zx_value plots = zxv_array();
   for (size_t i = 0; i < stacks->count; i++) {
     XSeries *series = &stacks->series[i];
@@ -792,18 +872,7 @@ static zx_value mark_plot(XFrame *frame, XStacks *stacks) {
         u_is(shown, "end") || !zxv_truth(shown)) {
       continue;
     }
-    static const char *const usual[] = {"circle", "square",   "diamond", "cross",
-                                        "star",   "triangle", "wye"};
-    zx_value shape = chart_get(series->config, "shape");
-    /* Without a shape of its own, a series takes the one at its place, which
-     * the original turns around its seven usual shapes. */
-    const char *drawn = NULL;
-    for (size_t s = 0; s < 7; s++) {
-      if (!x_missing(shape) ? u_is(shape, usual[s]) : s == i % 7) {
-        drawn = shapes[s];
-        break;
-      }
-    }
+    const char *drawn = mark_shape(series, i);
     const int round = drawn == NULL || !*drawn;
     XAxis *names = &frame->x[series->x], *values = &frame->y[series->y];
     zx_value class_name,
@@ -1062,10 +1131,12 @@ static zx_value draw_lines(zx_value self, zx_value args) {
   if (!u_is_undefined(overlay)) {
     u_push(nodes, overlay);
   }
+  x_axis_highlights(&frame, nodes, 1, 0);
   for (size_t i = 0; i < u_length(axes); i++) {
     u_push(nodes, u_at(axes, i));
   }
   u_push(nodes, mark_plot(&frame, &stacks));
+  line_highlights(&frame, &stacks, nodes);
   ChartText box = {zxv_undefined(), 0};
   chart_append(&box, "0 0 ");
   chart_append_point(&box, frame.width, " ", frame.height);

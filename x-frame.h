@@ -12,7 +12,8 @@ enum { X_NONE, X_START, X_END }; /* Bottom or left, and top or right. */
 typedef struct XAxis {
   zx_value config, id, data;
   int upright, band, point, logarithmic, position, backwards;
-  int log_bar_base; /* Leave room below the smallest bar on an automatic axis. */
+  int measured_data; /* Shared numeric domain has already been scanned. */
+  size_t selected;   /* One-based axis highlight row, zero if absent. */
   double size, offset;
   double low, high, ticks; /* Numbers of a value axis, and how many ticks fit. */
   XScale scale;
@@ -67,6 +68,7 @@ void x_gradients(XFrame *frame, zx_value nodes);
 void x_z_gradient(XFrame *frame, zx_value nodes, zx_value id, const XMap *colors);
 zx_value x_gradient_paint(XFrame *frame, XAxis *names, XAxis *values);
 void x_scales(XFrame *frame);
+void x_axis_highlights(XFrame *frame, zx_value nodes, int lines, int horizontal);
 void x_close(XFrame *frame);
 
 zx_value x_grid(XFrame *frame);

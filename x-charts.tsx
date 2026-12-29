@@ -292,7 +292,13 @@ interface CommonChartProps {
   skipAnimation?: boolean;
 }
 
-export interface BarChartProps extends CommonChartProps, SeriesVisibility<"bar"> {
+interface AxisHighlights {
+  highlightedAxis?: readonly { axisId: AxisId; dataIndex: number }[];
+  axisHighlight?: { x?: "line" | "band" | "none"; y?: "line" | "band" | "none" };
+}
+
+export interface BarChartProps
+  extends CommonChartProps, AxisHighlights, SeriesVisibility<"bar"> {
   axesGap?: number;
   series: readonly BarSeries[];
   xAxis?: readonly XAxis[];
@@ -349,11 +355,15 @@ export interface LineSeries {
   strictStepCurve?: boolean;
   /** Whether a missing value is skipped instead of cutting the line. */
   connectNulls?: boolean;
-  showMark?: boolean | ((item: LineItemIdentifier, index: number) => boolean);
+  disableHighlight?: boolean;
+  showMark?:
+    "start" | "end" | boolean | ((item: LineItemIdentifier, index: number) => boolean);
   shape?: "circle" | "cross" | "diamond" | "square" | "star" | "triangle" | "wye";
 }
 
-export interface LineChartProps extends CommonChartProps, SeriesVisibility<"line"> {
+export interface LineChartProps
+  extends CommonChartProps, AxisHighlights, SeriesVisibility<"line"> {
+  disableLineItemHighlight?: boolean;
   axesGap?: number;
   series: readonly LineSeries[];
   xAxis?: readonly XAxis[];

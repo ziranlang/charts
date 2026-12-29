@@ -411,7 +411,7 @@ static void value_domain(XAxis *axis, double size) {
     axis->low = axis->high = none;
     return;
   }
-  const double span = axis->logarithmic ? log10(high) - log10(low) : fabs(high - low);
+  const double span = fabs(high - low);
   const double least = x_number(axis->config, "tickMinStep", none);
   const double most = x_number(axis->config, "tickMaxStep", none);
   const double wanted = x_number(axis->config, "tickNumber", floor(fabs(size) / 50));
@@ -420,11 +420,7 @@ static void value_domain(XAxis *axis, double size) {
   if (!u_is(chart_get(axis->config, "domainLimit"), "strict") && u_is_finite(low) &&
       u_is_finite(high)) {
     if (axis->logarithmic) {
-      const double smallest = low;
       x_log_nice(&low, &high);
-      if (axis->log_bar_base && low == smallest && low / 10 > 0) {
-        low /= 10;
-      }
     } else {
       x_nice(&low, &high, axis->ticks);
     }
@@ -468,6 +464,78 @@ static void scale_axes(XFrame *frame, XAxis *axes, size_t count) {
 void x_scales(XFrame *frame) {
   scale_axes(frame, frame->x, frame->x_count);
   scale_axes(frame, frame->y, frame->y_count);
+}
+
+/* Controlled highlights refer to source rows. Keep all the axis guides,
+ * but let the last selection on each x-axis choose its line marker. */
+void x_axis_highlights(XFrame *frame, zx_value nodes, int lines, int horizontal) {
+  zx_value selected = chart_get(frame->props, "highlightedAxis");
+  if (!chart_count(selected)) {
+    return;
+  }
+  zx_value options = chart_get(frame->props, "axisHighlight");
+  for (int y = 0; y <= 1; y++) {
+    XAxis *axes = y ? frame->y : frame->x;
+    size_t count = y ? frame->y_count : frame->x_count;
+    zx_value kind = chart_get(options, y ? "y" : "x");
+    const int band = x_missing(kind) ? !lines && horizontal == y : u_is(kind, "band");
+    const int line = x_missing(kind) ? lines && !y : u_is(kind, "line");
+    for (size_t i = 0; i < chart_count(selected); i++) {
+      zx_value item = u_at(selected, i), id = chart_get(item, "axisId");
+      for (size_t k = 0; k < count; k++) {
+        XAxis *axis = &axes[k];
+        if (!zxv_equal(axis->id, id)) {
+          continue;
+        }
+        size_t length = chart_count(axis->data),
+               row = chart_slot(chart_number(item, "dataIndex"), length);
+        axis->selected = row < length ? row + 1 : 0;
+        if (row == length || (!line && !band)) {
+          continue;
+        }
+        const int ordinal = axis->point || axis->band;
+        zx_value value = u_at(axis->data, row);
+        if (x_missing(value) || (band && !ordinal)) {
+          continue;
+        }
+        const double step = axis->point && u_length(axis->scale.values) == 1
+                                ? fabs(axis->scale.to - axis->scale.from)
+                                : fabs(axis->scale.step);
+        double at = ordinal ? x_category_row(&axis->scale, axis->data, row) +
+                                  axis->scale.bandwidth / 2
+                            : x_place(axis->scale, u_value_number(value));
+        if (!u_is_finite(at)) {
+          continue;
+        }
+        if (band) {
+          at -= step / 2;
+        }
+        ChartText path = {zxv_undefined(), 0};
+        chart_append(&path, "M ");
+        chart_append_point(&path, y ? frame->left : at, " ", y ? at : frame->top);
+        if (band) {
+          chart_append(&path, " l ");
+          chart_append_point(&path, y ? 0 : step, " ", y ? step : 0);
+          chart_append(&path, " l ");
+          chart_append_point(&path, y ? frame->right - frame->left : 0, " ",
+                             y ? 0 : frame->bottom - frame->top);
+          chart_append(&path, " l ");
+          chart_append_point(&path, y ? 0 : -step, " ", y ? -step : 0);
+          chart_append(&path, " Z");
+        } else {
+          chart_append(&path, " L ");
+          chart_append_point(&path, y ? frame->right : at, " ", y ? at : frame->bottom);
+        }
+        zx_value guide = u_node("path", "MuiChartsAxisHighlight-root", zxv_array());
+        u_attr(guide, "d", chart_finish(&path));
+        u_attr(
+            guide, "style",
+            zxv_string(band ? "pointer-events:none;fill:gray;fill-opacity:0.1"
+                            : "pointer-events:none;stroke:#000;stroke-dasharray:5 2"));
+        u_push(nodes, guide);
+      }
+    }
+  }
 }
 
 /* Ticks. */
@@ -621,6 +689,24 @@ static XTick *point_ticks(XFrame *frame, XAxis *axis, int with_grid, size_t *cou
   return ticks;
 }
 
+/* The default logarithmic formatter uses SI prefixes with up to six
+ * significant digits. Keep the original numeric value for callbacks. */
+static zx_value log_label(double value, double limit) {
+  static const char *const suffix[] = {"y", "z", "a", "f", "p", "n", "µ", "m", "",
+                                       "k", "M", "G", "T", "P", "E", "Z", "Y"};
+  const double exponent = floor(log10(value));
+  const double factor = value / pow(10, exponent);
+  if (factor > limit) {
+    return zxv_string("");
+  }
+  int group = (int)fmax(-8, fmin(8, floor(exponent / 3)));
+  const double scaled = value / pow(10, group * 3);
+  const double precision = pow(10, 5 - floor(log10(scaled)));
+  return u_suffix(
+      zxv_to_string(zxv_number(floor(scaled * precision + 0.5) / precision)),
+      suffix[group + 8]);
+}
+
 static XTick *ticks_of(XFrame *frame, XAxis *axis, int with_grid, size_t *count) {
   *count = 0;
   if (axis->band) {
@@ -647,13 +733,18 @@ static XTick *ticks_of(XFrame *frame, XAxis *axis, int with_grid, size_t *count)
     XTick *tick = &ticks[(*count)++];
     tick->at = at;
     tick->value = zxv_number(value);
-    tick->text = with_grid
-                     ? zxv_undefined()
-                     : written(axis, tick->value,
-                               axis->logarithmic ? zxv_to_string(tick->value)
-                                                 : x_tick_text(value, axis->low,
-                                                               axis->high, axis->ticks),
-                               "tick");
+    if (!with_grid) {
+      zx_value label;
+      if (axis->logarithmic) {
+        /* Dense log axes retain the minor ticks even when d3 suppresses
+         * their text. A custom formatter still sees every value. */
+        double limit = fmax(1, 10 * axis->ticks / chart_max(1, usual.count));
+        label = log_label(value, limit);
+      } else {
+        label = x_tick_text(value, axis->low, axis->high, axis->ticks);
+      }
+      tick->text = written(axis, tick->value, label, "tick");
+    }
   }
   return ticks;
 }

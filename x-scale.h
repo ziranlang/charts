@@ -27,7 +27,7 @@ zx_value x_mapped(const XMap *map, zx_value value);
 
 typedef struct XTicks {
   double first, step;
-  int powers, endpoints;
+  int powers, decades;
   int divides; /* The step is one STEPth. */
   size_t count;
 } XTicks;

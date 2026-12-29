@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Highlight bar and line axes, mark line endpoints and measure shared timelines once.
+- Show minor log ticks and SI labels. Use `baseline: "min"` for bars on a logarithmic axis.
 - Round pie and ring corners, preserve padding across rings and select slices in either direction.
 - Toggle bar and line series, keep strict steps within their data points and build unequal series faster.
 - Toggle scatter, radar and pie legend entries and skip hidden points on visible-only scatter axes.

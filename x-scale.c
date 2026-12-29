@@ -272,21 +272,36 @@ void x_log_nice(double *low, double *high) {
   }
 }
 
+/* A dense logarithmic axis includes multiples 1 through 9 in each
+ * decade. Store the first multiple and advance without a tick array. */
 XTicks x_log_ticks(double low, double high, double count) {
-  XTicks ticks = {0};
-  const double first = ceil(log10(low)), last = floor(log10(high));
-  if (first >= last) {
-    /* A narrow explicit interval may contain no whole decade. */
-    ticks.first = low;
-    ticks.count = low == high ? 1 : 2;
-    ticks.endpoints = 1;
-    ticks.step = high;
-    return ticks;
+  if (!(count > 0)) {
+    return (XTicks){0};
   }
+  const double from = log10(low), to = log10(high);
+  if (low == high) {
+    return x_ticks(low, high, count);
+  }
+  if (to - from < count) {
+    XTicks ticks = {0};
+    ticks.decades = 1;
+    for (int power = (int)floor(from); power <= (int)ceil(to); power++) {
+      const double unit = pow(10, fabs(power));
+      for (int digit = 1; digit <= 9; digit++) {
+        const double value = power < 0 ? digit / unit : digit * unit;
+        if (value >= low && value <= high) {
+          if (!ticks.count) {
+            ticks.first = power;
+            ticks.step = digit;
+          }
+          ticks.count++;
+        }
+      }
+    }
+    return ticks.count * 2 < count ? x_ticks(low, high, count) : ticks;
+  }
+  XTicks ticks = x_ticks(from, to, chart_min(to - from, count));
   ticks.powers = 1;
-  ticks.first = first;
-  ticks.step = ceil((last - first) / chart_max(1, count));
-  ticks.count = (size_t)floor((last - first) / ticks.step) + 1;
   return ticks;
 }
 
@@ -337,18 +352,19 @@ XTicks x_ticks(double low, double high, double count) {
 }
 
 double x_tick(XTicks ticks, size_t index) {
-  if (ticks.endpoints) {
-    return index ? ticks.step : ticks.first;
-  }
-  if (ticks.powers) {
-    return pow(10, ticks.first + index * ticks.step);
+  if (ticks.decades) {
+    size_t ordinal = index + (size_t)ticks.step - 1;
+    double power = ticks.first + (double)(ordinal / 9), digit = 1 + ordinal % 9;
+    return power < 0 ? digit / pow(10, -power) : digit * pow(10, power);
   }
   if (!ticks.step) {
     return ticks.first;
   }
   const double number =
       ticks.step < 0 ? ticks.first - (double)index : ticks.first + (double)index;
-  return ticks.divides ? number / fabs(ticks.step) : number * fabs(ticks.step);
+  const double value =
+      ticks.divides ? number / fabs(ticks.step) : number * fabs(ticks.step);
+  return ticks.powers ? pow(10, value) : value;
 }
 
 /* The number with the decimals that steps of this size need and a comma between

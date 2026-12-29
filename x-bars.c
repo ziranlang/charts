@@ -108,9 +108,6 @@ void x_measure_bars(XStacks *stacks, XFrame *frame, int level) {
     XSeries domain = x_domain_series(series, values);
     series = &domain;
     zx_value given = series->baseline;
-    if (values->logarithmic && x_missing(given)) {
-      values->log_bar_base = 1;
-    }
     const int stacked = !x_missing(series->stack);
     const double cut = baseline(given, stacked, -CHART_INFINITY, CHART_INFINITY);
     int long_one = 0;
@@ -152,9 +149,6 @@ static XBarLayout bar_layout(XFrame *frame, XStacks *stacks, XSeries *series,
   XAxis *names = level ? &frame->y[series->y] : &frame->x[series->x];
   XAxis *values = level ? &frame->x[series->x] : &frame->y[series->y];
   zx_value given = series->baseline;
-  if (values->logarithmic && x_missing(given)) {
-    given = zxv_string("min");
-  }
   const int stacked = !x_missing(series->stack);
   const double cut = baseline(given, stacked, values->low, values->high);
   const int even = names->scale.bandwidth == names->scale.step;
@@ -535,6 +529,7 @@ static zx_value draw(zx_value self, zx_value args) {
   if (!u_is_undefined(overlay)) {
     u_push(nodes, overlay);
   }
+  x_axis_highlights(&frame, nodes, 0, level);
   for (size_t i = 0; i < u_length(axes); i++) {
     u_push(nodes, u_at(axes, i));
   }
