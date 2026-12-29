@@ -79,6 +79,7 @@ interface AxisTextProps {
 }
 
 interface AxisPresentation {
+  sx?: ChartSx;
   className?: string;
   classes?: Partial<
     Record<
@@ -226,7 +227,49 @@ export interface ChartsMargin {
   left?: number;
 }
 
+type ChartStyle = Partial<
+  Record<
+    | "p"
+    | "px"
+    | "py"
+    | "pl"
+    | "pr"
+    | "pt"
+    | "pb"
+    | "padding"
+    | "m"
+    | "mx"
+    | "my"
+    | "ml"
+    | "mr"
+    | "mt"
+    | "mb"
+    | "margin"
+    | "gap"
+    | "columnGap"
+    | "rowGap"
+    | "borderRadius"
+    | "borderWidth",
+    string | number
+  >
+> & {
+  bgcolor?: string;
+  backgroundColor?: string;
+  color?: string;
+  opacity?: number;
+  borderColor?: string;
+  borderStyle?: string;
+  display?: string;
+  overflow?: string;
+  alignItems?: string;
+  justifyContent?: string;
+  flexDirection?: string;
+  flexWrap?: string;
+};
+type ChartSx = ChartStyle | readonly (ChartStyle | false)[];
+
 export interface ChartsLegendProps {
+  sx?: ChartSx;
   toggleVisibilityOnClick?: boolean;
   direction?: "horizontal" | "vertical";
   className?: string;
@@ -258,6 +301,7 @@ export interface ChartsLegendProps {
 }
 
 interface CommonChartProps {
+  sx?: ChartSx;
   disableKeyboardNavigation?: boolean;
   experimentalFeatures?: { keyboardActivation?: boolean };
   highlightedItem?: {
@@ -272,7 +316,7 @@ interface CommonChartProps {
   width?: number;
   height?: number;
   margin?: number | ChartsMargin;
-  colors?: readonly string[];
+  colors?: readonly string[] | ((mode: "light" | "dark") => readonly string[]);
   dataset?: readonly Row[];
   /** What a screen reader calls the chart. Without it, it reads the values. */
   title?: string;

@@ -6,6 +6,7 @@
 
 #include "x-gradients.h"
 #include "x-keyboard.h"
+#include "x-style.h"
 
 int x_missing(zx_value value) {
   return u_is_undefined(value) || u_is_null(value);
@@ -1243,6 +1244,7 @@ static zx_value draw_axis(XFrame *frame, XAxis *axis, zx_value slots,
   add_class(node, chart_get(classes, upright ? (end ? "right" : "left")
                                              : (end ? "top" : "bottom")));
   add_class(node, chart_get(axis->config, "className"));
+  x_style(u_get(node, "props"), axis->config, NULL);
   u_attr(node, "data-axis-id", axis->id);
   return node;
 }
@@ -1383,6 +1385,19 @@ void x_item_click(zx_value props, zx_value callback, const char *type,
 zx_value x_series_id(zx_value series, size_t index) {
   return x_or(chart_get(series, "id"),
               u_number_suffix(zxv_string("auto-generated-id-"), (double)index, ""));
+}
+
+/* Evaluate the palette once per render for both plot and legend. The provider
+ * defaults to light mode. A chart's surface props do not set provider mode. */
+zx_value x_palette(zx_value props) {
+  zx_value colors = chart_get(props, "colors");
+  if (!u_is_function(colors)) {
+    return props;
+  }
+  zx_value own = zxv_object();
+  copy_fields(own, props);
+  u_set(own, "colors", zxv_call1(colors, zxv_string("light")));
+  return own;
 }
 
 /* The color of a series. The usual ones have a class too, which holds the variant for
@@ -1641,9 +1656,8 @@ zx_value x_legend_list(zx_value props, zx_value items, int pie) {
     add_class(list, zxv_string(pie && vertical ? "MuiChartsLegend-vertical"
                                                : "MuiChartsLegend-horizontal"));
   }
-  if (vertical) {
-    u_attr(list, "style", zxv_string("flex-direction:column;align-items:stretch"));
-  }
+  x_style(u_get(list, "props"), options,
+          vertical ? "flex-direction:column;align-items:stretch" : NULL);
   add_class(list, chart_get(options, "className"));
   zx_value tab = chart_get(options, "tabIndex");
   if (!x_missing(tab)) {
@@ -1727,6 +1741,7 @@ static zx_value sized(zx_value self, zx_value args) {
 
 zx_value x_chart_custom(zx_value props, zx_value hooks, zx_value kind, XDraw draw,
                         const char *root, XLegend default_legend, int pie) {
+  props = x_palette(props);
   zx_value own_id = zxv_call0(u_get(hooks, "id"));
   zx_value id = x_or(chart_get(props, "id"), own_id);
   zx_value size = zxv_call1(u_get(hooks, "state"), zxv_null());
@@ -1778,9 +1793,8 @@ zx_value x_chart_custom(zx_value props, zx_value hooks, zx_value kind, XDraw dra
     class_name = zxv_concat(u_suffix(class_name, " "), own);
   }
   zx_value wrapper = zxv_record("className", class_name);
-  if (!zxv_is_number(chart_get(props, "height"))) {
-    u_set(wrapper, "style", zxv_string("height:100%"));
-  }
+  x_style(wrapper, props,
+          zxv_is_number(chart_get(props, "height")) ? NULL : "height:100%");
   return u_element(zxv_string("div"), wrapper, children);
 }
 
